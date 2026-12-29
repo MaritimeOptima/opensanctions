@@ -12,6 +12,10 @@ description: |
   financial regulator, the Commission de Surveillance du Secteur Financier,
   on financial institutions that have violated the law or regulations imposed
   by the CSSF.
+tags:
+  - list.enforcement
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Commission de Surveillance du Secteur Financier
   name_en: Financial Sector Supervisory Commission of Luxembourg
@@ -31,7 +35,7 @@ publisher:
   country: "lu"
 url: "https://www.cssf.lu/fr/publications-donnees/?content_type=1387%2C623%2C625"
 data:
-  url: https://www.cssf.lu/fr/publications-donnees/page/1/?content_type=1387%2C623%2C625
+  url: https://www.cssf.lu/fr/publications-donnees/?content_type=1387%2C623%2C625
   format: HTML
   lang: fra
 dates:
@@ -53,7 +57,7 @@ dates:
 assertions:
   min:
     schema_entities:
-      LegalEntity: 115
+      LegalEntity: 80
   max:
     schema_entities:
       LegalEntity: 280
@@ -221,4 +225,6 @@ lookups:
           - https://www.cssf.lu/fr/Document/sanction-administrative-du-2-decembre-2025-2/
           - https://www.cssf.lu/fr/Document/sanction-administrative-du-17-avril-2026/
           - https://www.cssf.lu/fr/Document/sanction-administrative-du-23-mars-2026/
+          - https://www.cssf.lu/fr/Document/sanction-administrative-du-9-juillet-2026/
+          - https://www.cssf.lu/fr/Document/sanction-administrative-du-3-fevrier-2026/
         names: []

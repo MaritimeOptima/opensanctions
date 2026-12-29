@@ -1,4 +1,4 @@
-title: Israel Terrorists Organizations and Unauthorized Associations lists
+title: Israel Terrorist Organizations and Unauthorized Associations Lists
 entry_point: crawler.py
 prefix: il-nbctf
 coverage:
@@ -7,22 +7,23 @@ coverage:
   start: 2021-10-22
 load_statements: true
 summary: >-
-  Terrorist organizations and individuals as designated by the Israeli government
+  Organizations and individuals designated by Israel, including adopted UN and US listings
 description: |
-  > According to the Defense Regulations (Emergency), 1945 and the Prohibition on
-  > Terrorist Financing Law 5765-2004 and Designations on Terrorist Organizations
-  > in accordance with the Prevention of Terrorism Ordinance No 33 5708-1948 and
-  > the Counter Terrorism Law, 2016
+  The organizations and individuals designated in Israel as terrorist organizations,
+  terrorist operatives or unauthorized associations, mostly by the Minister of Defense or
+  the Security Cabinet. Most of the individuals, and some of the organizations, are
+  designations by the UN Security Council or the United States that Israel has adopted.
 
-  Broadly:
+  Current designations are made under the Counter-Terrorism Law, 5776-2016, and earlier
+  ones under the Prohibition on Terrorism Financing Law, 5765-2005 and the Prevention of
+  Terrorism Ordinance, 5708-1948. Until 2016, unauthorized associations were declared
+  under the Defence (Emergency) Regulations, 1945.
 
-  > The Counter-Terrorism Law, 5776-2016 (hereinafter: the Law) authorizes the
-  > Minister of Defense to designate a group of persons as a Terrorist Organization.
-  > Such a designation may be made following a reasoned request by a Security
-  > Agency (Israel Security Agency, Israel Defense Force, the Mossad, Israel
-  > Police) and the consent of the Attorney General of Israel.
+  Cancelled designations are included. Where the source names them, links between
+  designated organizations and to their key operatives are included.
 publisher:
-  name: "National Bureau for Counter Terror Financing"
+  name: המטה הלאומי ללוחמה כלכלית בטרור
+  name_en: National Bureau for Counter-Terror Financing
   acronym: NBCTF
   description: |
     The National Bureau for Counter Terror Financing (NBCTF), at the Ministry of Defense,
@@ -30,12 +31,12 @@ publisher:
     financial infrastructure of terrorist organizations, perpetrators and parties involved
     in Terror Financing.
   country: il
-  url: https://nbctf.mod.gov.il/en/aboutus/Pages/mandate.aspx
+  url: https://nbctf.mod.gov.il/en/about-nbctf/
   official: true
-url: https://nbctf.mod.gov.il/en/Minister%20Sanctions/Designation/Pages/downloads.aspx
+url: https://nbctf.mod.gov.il/en/sanctions/
 data:
-  url: https://nbctf.mod.gov.il/he/Announcements/Documents/NBCTFIsrael%20-%20Terror%20Organization%20Designation%20List_XL.xlsx
-  format: XLSX
+  url: https://nbctf.mod.gov.il/umbraco/delivery/api/v2/content?filter=contentType:organization
+  format: JSON
 dates:
   formats:
     ["%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d %m %Y", "%m %Y", "%d %b. %Y"]
@@ -44,6 +45,7 @@ dates:
     "05": "May"
 tags:
   - list.sanction
+  - risk.terror
 http:
   user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 (zavod; opensanctions.org)"
 
@@ -92,9 +94,11 @@ lookups:
           - Qalqilya
           - Tulkarm
           - Nur a-Shams Refugee Camp Tulkarm
+          - Jenin
           - Jenin Refugee Camp
           - אזרחות פלסטינית
           - Gaza
+          - Gaza Strip
           - עזה
         value: PS
       - match: תוניס
@@ -180,6 +184,17 @@ lookups:
           - social@zedpay.com
   type.url:
     options:
+      - match: "Twitter: @SamidounPP"
+        value: https://twitter.com/SamidounPP
+      - match: "Twitter: @CollectifPV"
+        value: https://twitter.com/CollectifPV
+      # Names of social media pages without a link
+      - match:
+          - "Facebook:"
+          - (1) Samidoun network-Greece
+          - (2) Samidoun Nederland
+          - (3) Collectif Palestine Vaincra
+        value: null
       - match: "טוויטר: @PalesAbroadE"
         value: https://twitter.com/PalesAbroadE
       - contains: Samidoun.net
@@ -188,31 +203,20 @@ lookups:
           - http://palestinevaincra.com
       - match: "טוויטר: @EuroPalForum"
         value: https://twitter.com/EuroPalForum
+      - match: ALQUDSALBAWSALA.COM, VIDEOALQUDSALBAWSALA.COM
+        value: http://alqudsalbawsala.com
       - match: "טוויטר: Addameer"
         value: https://twitter.com/Addameer
   key_operatives:
     options:
-      - match: "•  Farid Ae Rahman Mohammed Abu Dayer\nID card: 926760927\nDate of birth: 25/01/1983\nTelephone no.: 0905076536228\n•  Mohamed Merouan Ae Raouf Khaledi\nID card: 801289307\nDate of birth: 18/02/1987\nTelephone no.: 0905315044351\n•  Ahmed Dahesh Mahmoud Abu Nada\nID card: 400032637\nDate of birth: 14/06/1994\nTelephone no.: 0905316527351"
+      - match: "Farid Ae Rahman Mohammed Abu Dayer; Mohamed Merouan Ae Raouf Khaledi; Ahmed Dahesh Mahmoud Abu Nada"
         operatives:
           - schema: Person
             name: Farid Ae Rahman Mohammed Abu Dayer
-            idNumber: 926760927
-            birthDate: 1983-01-25
-            phone: 0905076536228
           - schema: Person
             name: Mohamed Merouan Ae Raouf Khaledi
-            idNumber: 801289307
-            birthDate: 1987-02-18
-            phone: 0905315044351
           - schema: Person
             name: Ahmed Dahesh Mahmoud Abu Nada
-            idNumber: 400032637
-            birthDate: 1994-06-14
-            phone: 0905316527351
-      - match: "Abdul Satar Abdul Manan, Khairullah Barakzai Khudai Nazar"
-        operatives:
-          - name: Abdul Satar Abdul Manan
-          - name: Khairullah Barakzai Khudai Nazar
       - match: "Hafiz Muhammad Saeed"
         operatives:
           - name: Hafiz Muhammad Saeed
@@ -222,17 +226,17 @@ lookups:
       - match: "עטאף עליאן"
         operatives:
           - name: "עטאף עליאן"
-      - match: "בנימין כהנא, דוד אקסלרוד ויקותיאל בן יעקב"
+      - match: "בנימין כהנא; דוד אקסלרוד ויקותיאל בן יעקב"
         operatives:
           - name: בנימין כהנא
           - name: דוד אקסלרוד
           - name: יקותיאל בן יעקב
-      - match: "ברוך מרזל, נועם פדרמן, טירן פולק"
+      - match: "ברוך מרזל; נועם פדרמן; טירן פולק"
         operatives:
           - name: ברוך מרזל
           - name: נועם פדרמן
           - name: טירן פולק
-      - match: "פתחי שקאקי - עבד אלעזיז עודה - אסעד תמימי - ג'בר עמאר - אחמד מהנא - מניר שפיק - מעין טאהר"
+      - match: "פתחי שקאקי; עבד אלעזיז עודה; אסעד תמימי; ג'בר עמאר; אחמד מהנא; מניר שפיק; מעין טאהר"
         operatives:
           - name: פתחי שקאקי
           - name: עבד אלעזיז עודה
@@ -241,7 +245,7 @@ lookups:
           - name: אחמד מהנא
           - name: מניר שפיק
           - name: מעין טאהר
-      - match: "ראאד צלאח מחאג'נה - כמאל חסין חטיב - עבד אלרחים תופיק ח'ליל - יוסף עורסאן עואודה - פאדל מחמד וישאחי - חכמת פהים נעאמנה - סלימאן אחמד אגבריה - אוסאמה חסין אלעוקבי - יוסף שאהר אבו ג'אמע ונוספים ולרבות מועצת השורא (מג'לס שורא) וההנהלה הביצועית (אלאדארה אלתנפיד'יה)"
+      - match: "ראאד צלאח מחאג'נה; כמאל חסין חטיב; עבד אלרחים תופיק ח'ליל; יוסף עורסאן עואודה; פאדל מחמד וישאחי; חכמת פהים נעאמנה; סלימאן אחמד אגבריה; אוסאמה חסין אלעוקבי; יוסף שאהר אבו ג'אמע"
         operatives:
           - name: ראאד צלאח מחאג'נה
           - name: כמאל חסין חטיב
@@ -254,7 +258,7 @@ lookups:
           - name: יוסף שאהר אבו ג'אמע
           - name: מועצת השורא (מג'לס שורא)
           - name: ההנהלה הביצועית (אלאדארה אלתנפיד'יה)
-      - match: 'אמין ע''אזי אבו ראשד "אבו אברהים", שמקום מושבו בבלגיה; מחמד יוסף אל–חג''אזי "אבו אחמד", שמקום מושבו בבלגיה; מחמד מחמוד אחמד עווד/חנון "אבו מצעב", שמקום מושבו באיטליה ; מאזן עוני עיסא כחיל "אבו אסאמה", שמקום מושבו בצרפת; מאג''ד חליל מוסא זיר "אבו עבדאללה" שמקום מושבו בבריטניה; עאדל עבדאללה חסן דרמאן "אבו אלברא", שמקום מושבו באוסטריה;  ראמי צאלח אסמעיל עבדה "אבו צאלח", שמקום מושבו בבריטניה ;זאהר חאלד חסן ביראווי "אבו חאלד", שמקום מושבו בבריטניה; עראפת מאדי מחמוד שכרי "אבו בראא", שמקום מושבו בבריטניה; מחמד כאט''ם רשיד מערוף צואלחה "אבו עבאדה", שמקום מושבו בבריטניה; עצאם יוסף צלאח מצטפא "אבו יוסף", שמקום מושבו בבריטניה;'
+      - match: 'אמין ע''אזי אבו ראשד "אבו אברהים; מחמד יוסף אל–חג''אזי "אבו אחמד; מחמד מחמוד אחמד עווד/חנון "אבו מצעב; מאזן עוני עיסא כחיל "אבו אסאמה; מאג''ד חליל מוסא זיר "אבו עבדאללה"; עאדל עבדאללה חסן דרמאן "אבו אלברא; ראמי צאלח אסמעיל עבדה "אבו צאלח; זאהר חאלד חסן ביראווי "אבו חאלד; עראפת מאדי מחמוד שכרי "אבו בראא; מחמד כאט''ם רשיד מערוף צואלחה "אבו עבאדה; עצאם יוסף צלאח מצטפא "אבו יוסף'
         operatives:
           - name: אמין ע'אזי אבו ראשד "אבו אברהים"
             country: Belgium

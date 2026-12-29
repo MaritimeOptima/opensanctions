@@ -16,8 +16,10 @@ description: |
 
   [Provider Termination page](https://hcpf.colorado.gov/provider-termination)
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Colorado Department of Health Care Policy & Financing
   description: |

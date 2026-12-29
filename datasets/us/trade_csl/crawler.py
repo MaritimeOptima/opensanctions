@@ -1,10 +1,11 @@
 import json
-from typing import Any
-from collections.abc import Generator
-from banal import ensure_list
-from rigour.mime.types import JSON
-from followthemoney.types import registry
 import re
+from collections.abc import Generator
+from typing import Any
+
+from banal import ensure_list
+from followthemoney.types import registry
+from rigour.mime.types import JSON
 
 from zavod import Context, Entity
 from zavod import helpers as h
@@ -46,35 +47,27 @@ def lookup_topic(context: Context, program_name: str | None) -> str | None:
     return topic
 
 
-def emit_relationship(
-    context: Context,
-    entity_id: str,
-    *,
-    related_name: str,
-    list_entry: dict[str, Any],
-    source_program: str,
-) -> None:
+def emit_relationship(context: Context, entity_id: str, related_name: str) -> None:
     related_entity = context.make("LegalEntity")
     related_entity.id = context.make_id(related_name)
     related_entity.add("name", related_name)
     context.emit(related_entity)
 
-    make_and_emit_sanction(
-        context,
-        related_entity,
-        source_program=source_program,
-        list_entry=list_entry,
-    )
-
     rel = context.make("UnknownLink")
-    rel.id = context.make_id(entity_id, "linked to", rel.id)
+    rel.id = context.make_id(entity_id, "linked to", related_entity.id)
     rel.add("subject", entity_id)
     rel.add("object", related_entity.id)
     context.emit(rel)
 
 
 def make_and_emit_sanction(
-    context: Context, entity: Entity, *, source_program: str, list_entry: dict[str, Any]
+    context: Context,
+    entity: Entity,
+    *,
+    source_program: str,
+    list_entry: dict[str, Any],
+    key: str,
+    checksum: str,
 ) -> None:
     sanction = h.make_sanction(
         context,
@@ -100,6 +93,19 @@ def make_and_emit_sanction(
     sanction.add("authority", source_program)
     sanction.add("sourceUrl", list_entry.pop("source_information_url", None))
 
+    # Entity List and MEU start dates are the first FR notice, i.e. the listing.
+    # DPL start dates move with each renewed order, so its listing is observed.
+    h.finalize_sanction(
+        context,
+        sanction,
+        effective_on_listing=source_program
+        in (
+            "Entity List (EL) - Bureau of Industry and Security",
+            "Military End User (MEU) List - Bureau of Industry and Security",
+        ),
+        key=key,
+        checksum=checksum,
+    )
     context.emit(sanction)
 
 
@@ -112,18 +118,11 @@ def parse_addresses(
         postal_code, po_box = h.postcode_pobox(address.get("postal_code"))
         state = address.get("state")
 
-        def contains_parts(addr: str) -> bool:
-            return (
-                (city is None or city in addr)
-                and (postal_code is None or postal_code in addr)
-                and (po_box is None or po_box in addr)
-                and (state is None or state in addr)
-            )
-
+        parts = [p for p in (city, postal_code, po_box, state) if p is not None]
         address_str = address.get("address")
         splits = h.multi_split(address_str, ["; and", "; "])
 
-        if len(splits) > 0 and all([contains_parts(addr) for addr in splits]):
+        if len(splits) > 0 and all(part in addr for addr in splits for part in parts):
             for split_addr in splits:
                 addr = h.make_address(
                     context,
@@ -158,6 +157,7 @@ def clean_authority(value: str | None) -> list[str] | None:
 
 
 def parse_list_entry(context: Context, list_entry: dict[str, Any]) -> None:
+    checksum = h.record_hash(list_entry)
     for k, v in list(list_entry.items()):
         if isinstance(v, str) and len(v.strip()) == 0:
             list_entry.pop(k)
@@ -172,7 +172,8 @@ def parse_list_entry(context: Context, list_entry: dict[str, Any]) -> None:
         schema = "Address"
 
     entity = context.make(schema)
-    entity.id = context.make_slug(list_entry.pop("id"))
+    key = list_entry.pop("id")
+    entity.id = context.make_slug(key)
     source_program = list_entry.pop("source", "")
     if source_program:
         entity.add("topics", lookup_topic(context, source_program))
@@ -205,23 +206,15 @@ def parse_list_entry(context: Context, list_entry: dict[str, Any]) -> None:
         entity.add("previousName", name_with_info_res.properties.get("previous_name"))
         entity.add("notes", name_with_info_res.properties.get("notes"))
 
-        related_names = name_with_info_res.properties.get("related")
+        related_name = name_with_info_res.properties.get("related")
         # For now we only support one related name, even though conceptually there could be multiple
-        assert isinstance(related_names, str) or related_names is None
+        assert isinstance(related_name, str) or related_name is None
         # Example: "Huawei Technologies Co., Ltd. (Huawei). Affiliated Entity: Hangzhou Huawei (...)"
-        # Here, the affiliate (Hangzhou Huawei) is processed directly, while the main entity (Huawei)
-        # is extracted from the 'related' field and emitted via 'emit_relationship'. Since some main
-        # entities might only appear through related names, we also apply 'make_and_emit_sanction'
-        # within 'emit_relationship' to ensure they're not missed.
-        if related_names:
+        # The record's listing applies to the affiliate (Hangzhou Huawei), so the main entity
+        # (Huawei) is only emitted as a linked entity; it gets its Sanction from its own record.
+        if related_name is not None:
             assert entity.id is not None
-            emit_relationship(
-                context,
-                entity.id,
-                related_name=related_names[0],
-                list_entry=list_entry,
-                source_program=source_program,
-            )
+            emit_relationship(context, entity.id, related_name)
     else:
         # If it's a really long name, it's likely a name with extra info
         if len(name) > registry.name.max_length or any(
@@ -291,6 +284,8 @@ def parse_list_entry(context: Context, list_entry: dict[str, Any]) -> None:
         entity,
         source_program=source_program,
         list_entry=list_entry,
+        key=key,
+        checksum=checksum,
     )
     list_entry.pop("source_list_url")
 

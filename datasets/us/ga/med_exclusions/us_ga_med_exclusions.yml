@@ -13,8 +13,10 @@ description: |
   > entities are not permitted to receive reimbursement for providing Medicare and Medicaid services in all categories
   > of service and in any capacity, including managed care.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Georgia Department of Community Health
   description: |

@@ -1,9 +1,8 @@
-import openpyxl
-from openpyxl import Workbook
 from banal import as_bool
 from normality import stringify
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Any
+from python_calamine import CalamineWorkbook
 from rigour.mime.types import XLSX
 
 from zavod import Context, Entity
@@ -36,7 +35,9 @@ def clean_date(value: Any) -> Any:
         return None
     if isinstance(value, datetime):
         return value.date()
-    if isinstance(value, (int, time)):
+    if isinstance(value, date):
+        return value
+    if isinstance(value, (int, float, time)):
         return None
     return value.strip()
 
@@ -71,6 +72,8 @@ def parse_associates(context: Context, target: Entity, value: str) -> None:
 
 
 def crawl_entity(context: Context, data: dict[str, Any]) -> None:
+    # Hash the row as read from the workbook, before any of it is popped.
+    checksum = h.record_hash(data)
     unique_id = data.pop("Unique Identifier")
     entity_type = data.pop("Type")
     if entity_type in ("Asset", "Total") or entity_type is None:
@@ -119,15 +122,25 @@ def crawl_entity(context: Context, data: dict[str, Any]) -> None:
         parse_associates(context, entity, associates)
 
     sanction = h.make_sanction(context, entity, program_key=PROGRAM_KEY)
+    sanction.add("authorityId", unique_id)
     sanction.add("startDate", data.pop("Date of Sanction"))
-    modified_at = clean_date(data.pop("Date of Additional Sanction"))
-    h.apply_date(sanction, "modifiedAt", modified_at)
+    # TODO: find a mapping for this date. It was set only for the 2022 extensions
+    # of measures, so it doesn't date later amendments and isn't a modifiedAt.
+    data.pop("Date of Additional Sanction")
     sanction.add("status", data.pop("Sanction Status"))
     sanction.add("reason", data.pop("General Rationale for Sanction"))
     for scope in SCOPES:
         if as_bool(data.pop(scope)):
             sanction.add("provisions", scope)
 
+    key = stringify(unique_id)
+    if key is None:
+        context.log.error("Designation without a unique identifier", data=data)
+        return None
+    # Commencement of the regulations is both the listing and the start date.
+    h.finalize_sanction(
+        context, sanction, effective_on_listing=True, key=key, checksum=checksum
+    )
     context.emit(entity)
     context.emit(sanction)
     context.audit_data(data)
@@ -156,12 +169,13 @@ def crawl(context: Context) -> None:
 
     path = context.fetch_resource("source.xlsx", context.data_url)
     context.export_resource(path, XLSX, title=context.SOURCE_TITLE)
-    workbook: Workbook = openpyxl.load_workbook(path, read_only=True)
+    workbook = CalamineWorkbook.from_path(path)
     has_listing = False
-    for sheet in workbook.worksheets:
+    for sheet_name in workbook.sheet_names:
+        sheet = workbook.get_sheet_by_name(sheet_name)
         headers: list[str | None] | None = None
-        for row in sheet.rows:
-            cells = [c.value for c in row]
+        for row in sheet.to_python(skip_empty_area=False):
+            cells = [None if value == "" else value for value in row]
             if "Unique Identifier" in cells and "DOB" in cells:
                 headers = [stringify(h) for h in cells]
                 has_listing = True
@@ -173,4 +187,4 @@ def crawl(context: Context) -> None:
             crawl_entity(context, data_)
 
     if not has_listing:
-        context.log.error("Could not identify data sheet", sheets=workbook.sheetnames)
+        context.log.error("Could not identify data sheet", sheets=workbook.sheet_names)

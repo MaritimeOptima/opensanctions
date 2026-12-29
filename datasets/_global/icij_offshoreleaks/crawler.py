@@ -1,10 +1,11 @@
 import io
-from pathlib import Path
 from collections.abc import Iterator
 from csv import DictReader
+from pathlib import Path
 from zipfile import ZipFile
-from normality import stringify
+
 from followthemoney import model
+from normality import stringify
 
 from zavod import Context, Entity
 from zavod import helpers as h
@@ -43,14 +44,13 @@ def emit_entity(context: Context, proxy: Entity) -> None:
 def read_rows(
     context: Context, zip_path: Path, file_name: str
 ) -> Iterator[dict[str, str | None]]:
-    with ZipFile(zip_path, "r") as zip:
-        with zip.open(file_name) as zfh:
-            fh = io.TextIOWrapper(zfh)
-            reader = DictReader(fh, delimiter=",", quotechar='"')
-            for idx, row in enumerate(reader):
-                yield {k: stringify(v) for (k, v) in row.items()}
-                # if idx > 0 and idx % 10000 == 0:
-                #     context.log.info("Read %d rows..." % idx, file_name=file_name)
+    with ZipFile(zip_path, "r") as zip, zip.open(file_name) as zfh:
+        fh = io.TextIOWrapper(zfh)
+        reader = DictReader(fh, delimiter=",", quotechar='"')
+        for idx, row in enumerate(reader):
+            yield {k: stringify(v) for (k, v) in row.items()}
+            # if idx > 0 and idx % 10000 == 0:
+            #     context.log.info("Read %d rows..." % idx, file_name=file_name)
 
 
 def make_row_entity(context: Context, row: dict[str, str | None], schema: str) -> None:
@@ -85,7 +85,6 @@ def make_row_entity(context: Context, row: dict[str, str | None], schema: str) -
 
     proxy.add("status", row.pop("status", None))
     proxy.add("publisher", row.pop("sourceID", None))
-    proxy.add("notes", row.pop("valid_until", None))
     proxy.add("notes", row.pop("note", None))
     proxy.add("sourceUrl", f"https://offshoreleaks.icij.org/nodes/{node_id}")
 
@@ -104,7 +103,7 @@ def make_row_entity(context: Context, row: dict[str, str | None], schema: str) -
     proxy.add("registrationNumber", row.pop("ibcRUC", None), quiet=True)
 
     row.pop("internal_id", None)
-    context.audit_data(row)
+    context.audit_data(row, ignore=["valid_until"])
     emit_entity(context, proxy)
 
 

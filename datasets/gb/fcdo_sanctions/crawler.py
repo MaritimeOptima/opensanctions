@@ -1,15 +1,17 @@
-import re
 import csv
 import html
+import re
 
+from followthemoney.util import join_text
+from rigour.langs import iso_639_alpha3
 from rigour.mime.types import CSV
-from zavod.util import ElementOrTree
 
 from zavod import Context, Entity
 from zavod import helpers as h
-
+from zavod.util import ElementOrTree
 
 EMAIL_SPLIT = re.compile(r"[; ]")
+CRYPTO_MENTION = re.compile(r"crypto|digital (currency )?address", re.IGNORECASE)
 PATTERNS = [
     (r"^INN:?\s*(\d{10}|\d{12})\s*$", "innCode"),
     (r"^OGRN:?\s*(\d{13}|\d{15})\s*$", "ogrnCode"),
@@ -85,6 +87,30 @@ def parse_company_names(context: Context, value: str | None) -> list[str]:
     return result.values
 
 
+def warn_on_separator(
+    context: Context, entity: Entity, prop: str, separator: str
+) -> None:
+    # Multi-value fields that occur too rarely to split in code get a datapatch
+    # in the type lookups instead. The check runs on the patched values.
+    for value in entity.get(prop):
+        if re.search(separator, value):
+            context.log.warning(
+                "Value contains a separator, add a datapatch",
+                entity_id=entity.id,
+                prop=prop,
+                value=value,
+            )
+
+
+def lang_code(context: Context, language: str | None) -> str | None:
+    if not language:
+        return None
+    code = iso_639_alpha3(language)
+    if code is None:
+        context.log.warning("Unknown non-latin script language", language=language)
+    return code
+
+
 def entity_type(type: str) -> str:
     match type.lower():
         case "individual":
@@ -139,19 +165,14 @@ def xml_make_person(
         entity.add("title", individual.findtext(".//Title"))
         # Add birthplace
         for details in individual.iterfind(".//BirthDetails//Location"):
-            location = ""
-            if town := details.findtext(".//TownOfBirth"):
-                location += town + "\n"
-                entity.add("birthPlace", town)
-            if country := details.findtext(".//CountryOfBirth"):
-                location += country
-            entity.add("birthPlace", location)
+            town = details.findtext(".//TownOfBirth")
+            country = details.findtext(".//CountryOfBirth")
+            entity.add("birthPlace", join_text(town, country, sep=", "))
         # Add nationalities
         for nationality in individual.iterfind(".//Nationalities//Nationality"):
             entity.add("nationality", nationality.text)
-        # Add positions
-        for position in individual.iterfind(".//Positions//Position"):
-            entity.add("position", position.text)
+        # Positions come from the CSV: the XML repeats them with curly quotes,
+        # which would add near-duplicate values.
 
 
 def xml_make_ship(context: Context, designation: ElementOrTree, entity: Entity) -> None:
@@ -184,6 +205,27 @@ def xml_make_ship(context: Context, designation: ElementOrTree, entity: Entity) 
             ".//CurrentBelievedFlagOfShips//CurrentBelievedFlagOfShip"
         ):
             entity.add("flag", flag.text)
+
+
+def crawl_wallets(context: Context, entity: Entity, text: str | None) -> None:
+    """Emit the crypto wallets listed in the free-text Other Information field."""
+    if text is None:
+        return
+    cryptos = h.extract_cryptos(text)
+    if not cryptos and CRYPTO_MENTION.search(text):
+        context.log.warning(
+            "Crypto mentioned but no wallet address extracted",
+            entity_id=entity.id,
+            text=text,
+        )
+    for address, currency in cryptos.items():
+        wallet = context.make("CryptoWallet")
+        wallet.id = context.make_id(address)
+        wallet.add("publicKey", address)
+        wallet.add("currency", currency)
+        wallet.add("holder", entity.id)
+        wallet.add("topics", "sanction")
+        context.emit(wallet)
 
 
 def crawl_xml(context: Context) -> None:
@@ -239,24 +281,21 @@ def crawl_xml(context: Context) -> None:
         for name_tag in designation.iterfind(".//NonLatinNames"):
             # context.inspect(name_tag)
             lang = name_tag.findtext(".//NonLatinScriptLanguage")
-            lang_code = context.lookup_value("languages", lang)
-            if lang is not None and lang_code is None:
-                context.log.warn(
-                    "Unknown language, please add to languages lookup.", language=lang
-                )
+            code = lang_code(context, lang)
+            if lang is not None and code is None:
                 continue
             h.apply_name(
                 entity,
                 name_tag.findtext("./NameNonLatinScript"),
-                lang=lang_code,
+                lang=code,
                 alias=True,
             )
 
         try:
-            if entity.schema.label in ["Person", "Organization"]:
+            if entity.schema.label == "Organization":
                 xml_make_legal_entity(context, designation, entity)
-            # If it is an individual
             elif entity.schema.label == "Person":
+                xml_make_legal_entity(context, designation, entity)
                 xml_make_person(context, designation, entity)
             # If it is a ship
             elif entity.schema.label == "Vessel":
@@ -296,15 +335,19 @@ def crawl_xml(context: Context) -> None:
             # Add the creation date
             for date in designation.iterfind(".//DateDesignated"):
                 h.apply_date(sanction, "startDate", date.text)
+            # UK designations take effect when made, so this is also the listing date.
+            for stmt in sanction.get_statements("startDate"):
+                sanction.adopt_statement(stmt, prop="listingDate")
             # Add the source of the sanction
             for authority in designation.iterfind(".//DesignationSource"):
-                sanction.add("authority", authority.text)
+                sanction.add("authority", h.multi_split(authority.text, ["|"]))
             for scope in designation.iterfind(".//SanctionsImposed"):
                 if scope.text is not None:
                     sanction.add("provisions", scope.text.split("|"))
             # Add reason as a note
             for info in designation.iterfind(".//OtherInformation"):
                 entity.add("notes", info.text)
+                crawl_wallets(context, entity, info.text)
             for info in designation.iterfind(".//UKStatementofReasons"):
                 sanction.add("reason", html.unescape(info.text) if info.text else None)
             entity.add("topics", "sanction")
@@ -320,8 +363,11 @@ def csv_make_legal_entity(
     entity.add("phone", row.pop("Phone number"))
     entity.add("email", h.multi_split(row.pop("Email address"), [", ", "; "]))
     entity.add("website", row.pop("Website"))
-    # Mix of legal forms and sectors
+    warn_on_separator(context, entity, "website", r"[|;,\s]")
+    # Mix of legal forms and sectors. Only "|" separates values: "/" and ","
+    # also join the parts of one value, e.g. "Import/Export".
     entity.add("summary", row.pop("Type of entity"))
+    warn_on_separator(context, entity, "summary", r"\|")
 
     reg_number = row.pop("Business registration number (s)")
     if reg_number:
@@ -379,17 +425,21 @@ def csv_make_person(context: Context, row: dict[str, str], entity: Entity) -> No
     h.apply_date(entity, "birthDate", row.pop("D.O.B"))
     entity.add("title", row.pop("Title"))
     entity.add("gender", row.pop("Gender"))
-    entity.add("birthPlace", row.pop("Town of birth"))
-    entity.add("birthPlace", row.pop("Country of birth"))
+    town = row.pop("Town of birth")
+    country = row.pop("Country of birth")
+    entity.add("birthPlace", join_text(town, country, sep=", "))
     entity.add("idNumber", row.pop("National Identifier number"))
     entity.add("nationality", row.pop("Nationality(/ies)"))
-    entity.add("position", row.pop("Position"))
+    entity.add("position", h.multi_split(row.pop("Position"), ["|", "; and ", "; "]))
 
     passport_no = row.pop("Passport number")
+    passport_info = row.pop("Passport additional information")
+    if not passport_no and not passport_info:
+        return
     passport = context.make("Passport")
     passport.id = context.make_id(passport_no, entity.id)
     passport.add("number", passport_no)
-    passport.add("summary", row.pop("Passport additional information"))
+    passport.add("summary", passport_info)
     passport.add("holder", entity.id)
     context.emit(passport)
 
@@ -402,8 +452,8 @@ def csv_make_ship(context: Context, row: dict[str, str], entity: Entity) -> None
     entity.add("buildDate", row.pop("Year Built"))
     entity.add("registrationNumber", row.pop("Hull identification number (HIN)"))
     entity.add("imoNumber", row.pop("IMO number"))
-    owner = row.pop("Current owner/operator (s)")
-    for owner in parse_company_names(context, owner.strip()):
+    owners = row.pop("Current owner/operator (s)")
+    for owner in parse_company_names(context, owners.strip()):
         owner_entity = context.make("Organization")
         owner_entity.id = context.make_slug("named", owner)
         owner_entity.add("name", owner)
@@ -415,8 +465,8 @@ def csv_make_ship(context: Context, row: dict[str, str], entity: Entity) -> None
         own.add("asset", entity.id)
         context.emit(own)
 
-    previous_owner = row.pop("Previous owner/operator (s)")
-    for previous_owner in parse_company_names(context, previous_owner.strip()):
+    previous_owners = row.pop("Previous owner/operator (s)")
+    for previous_owner in parse_company_names(context, previous_owners.strip()):
         previous_owner_entity = context.make("Organization")
         previous_owner_entity.id = context.make_slug("named", previous_owner)
         previous_owner_entity.add("name", previous_owner)
@@ -513,10 +563,8 @@ def crawl_csv(context: Context) -> None:
             non_latin_name = row.pop("Name non-latin script")
             non_latin_lang = row.pop("Non-latin script language")
             if non_latin_name:
-                lang_code = context.lookup_value(
-                    "languages", non_latin_lang, warn_unmatched=True
-                )
-                h.apply_name(entity, non_latin_name, lang=lang_code, alias=True)
+                code = lang_code(context, non_latin_lang)
+                h.apply_name(entity, non_latin_name, lang=code, alias=True)
 
             if entity.schema.label == "Organization":
                 csv_make_legal_entity(context, row, entity)
@@ -546,12 +594,21 @@ def crawl_csv(context: Context) -> None:
             sanction.add("authorityId", unique_id)
             sanction.add("authorityId", row.pop("OFSI Group ID"))
             sanction.add("unscId", row.pop("UN Reference Number"))
-            sanction.set("authority", row.pop("Designation source"))
+            sanction.set(
+                "authority", h.multi_split(row.pop("Designation source"), ["|"])
+            )
             sanction.add("reason", html.unescape(row.pop("UK Statement of Reasons")))
             h.apply_date(sanction, "modifiedAt", row.pop("Last Updated"))
             h.apply_date(sanction, "startDate", row.pop("Date Designated"))
+            # UK designations take effect when made, so this is also the listing date.
+            for stmt in sanction.get_statements("startDate"):
+                sanction.adopt_statement(stmt, prop="listingDate")
 
-            entity.add("notes", row.pop("Other Information"))
+            other_information = row.pop("Other Information")
+            entity.add("notes", other_information)
+            # The CSV strips the line breaks between addresses, gluing some into
+            # one unmatchable string; the XML pass picks those up.
+            crawl_wallets(context, entity, other_information)
             entity.add("topics", "sanction")
 
             sanctions_imposed = row.pop("Sanctions Imposed")

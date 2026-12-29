@@ -1,8 +1,7 @@
 from nomenklatura.resolver import Linker
-from nomenklatura.db import insert_statements
+from nomenklatura.db import get_engine, insert_statements
 from nomenklatura.settings import STATEMENT_BATCH
 
-from zavod.db import get_engine
 from zavod.logs import get_logger
 from zavod.entity import Entity
 from zavod.stateful.model import statement_table
@@ -28,6 +27,10 @@ def load_dataset_to_db(
         external: Include statements that are enrichment candidates.
     """
     engine = get_engine()
+    # Not Alembic-managed, so no migration creates it. checkfirst skips an
+    # existing table entirely.
+    statement_table.create(bind=engine, checkfirst=True)
+
     for dataset_name in manifest.datasets.keys():
         # Duplicate statement IDs are left to the upsert in insert_statements,
         # which keeps the first row of a conflict just like an in-process

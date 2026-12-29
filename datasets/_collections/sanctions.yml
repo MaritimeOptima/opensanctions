@@ -4,7 +4,11 @@ coverage:
   start: "2021-09-01"
   schedule: "0 1,7,13,19 * * *"
 deploy:
-  memory: "1500Mi"
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - sanctions.yml
+  memory: "5000Mi"
+  memory_limit: "5000Mi"
   command: /etl/scripts/export-sanctions.sh
   # premium: true
 exports:
@@ -50,7 +54,6 @@ children:
   - az_fiu_sanctions
   - be_fod_sanctions
   - bg_mft_national
-  - bg_omnio_poi
   - ca_dfatd_sema_sanctions
   - ca_facfoa
   - ca_listed_terrorists
@@ -73,6 +76,7 @@ children:
   - gb_fcdo_sanctions
   - gb_hmt_invbans
   - ge_ot_list
+  - hk_cedb_sanctions
   - id_dttot
   - ie_unlawful_organizations
   - il_mod_crypto
@@ -89,6 +93,7 @@ children:
   - kg_fiu_national
   - lt_fiu_freezes
   - lt_magnitsky_amendments
+  - lt_restrictive_measures
   - lv_fiu_sanctions
   - lv_magnitsky_list
   - mc_fund_freezes
@@ -103,7 +108,7 @@ children:
   - pk_proscribed_persons
   - pl_finanse_sanctions
   - pl_mswia_sanctions
-  - ps_local_freezing
+  - ps_national_terrorism_list
   - qa_nctc_sanctions
   - ro_onpcsb_sanctions
   - rs_apml_domestic
@@ -113,6 +118,7 @@ children:
   - th_designated_person
   - tn_cnlct
   - tr_fcib
+  - tw_moj_sanctions
   - tw_shtc
   - ua_nsdc_sanctions
   - ua_sfms_blacklist

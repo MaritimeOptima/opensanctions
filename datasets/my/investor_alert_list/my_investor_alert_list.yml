@@ -15,6 +15,9 @@ description: |
 
   Some entities in this list may impersonate legitimate entities which
   are described as “potential clone”.
+tags:
+  - list.watch
+  - risk.unlicensed
 publisher:
   name: Suruhanjaya Sekuriti Malaysia
   name_en: Securities Commission Malaysia
@@ -77,6 +80,10 @@ lookups:
         value: https://islamicinc.asia/
       - match: "http://www.xeraya-capital.com (clone website)"
         value: http://www.xeraya-capital.com
+      - match: "https://antospnc.net (antospnc.asia)"
+        values:
+          - https://antospnc.net
+          - antospnc.asia
   type.address:
     options:
       - match: ","

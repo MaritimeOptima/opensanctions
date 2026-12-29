@@ -1,11 +1,15 @@
 from os import environ as env
 from pathlib import Path
 
+import nomenklatura.settings
 from banal import as_bool
-from nomenklatura import settings as nk
 from followthemoney.dataset import Version
 from rigour.env import env_str
 from rigour.time import datetime_iso
+
+# Assigned rather than imported under an alias so that it is exported:
+# zavod configures nomenklatura here, and callers read it back as settings.nk.
+nk = nomenklatura.settings
 
 # Logging configuration
 LOG_JSON = as_bool(env_str("ZAVOD_LOG_JSON", "false"))
@@ -64,6 +68,14 @@ ARCHIVE_BUCKET = env.get("ZAVOD_ARCHIVE_BUCKET", None)
 ARCHIVE_BUCKET = env.get("OPENSANCTIONS_BACKFILL_BUCKET", ARCHIVE_BUCKET)
 ARCHIVE_PATH = Path(env.get("ZAVOD_ARCHIVE_PATH", DATA_PATH.joinpath("archive")))
 
+# Memory limits (in MB) for the DuckDB instances of the store and of the delta
+# hash lookup. The two are separate instances open at the same time during an
+# export, and each would otherwise assume DuckDB's default share (80%) of the
+# total memory available to the container, resulting in over-committing and running
+# out of memory.
+STORE_DUCKDB_MEMORY = env.get("ZAVOD_STORE_DUCKDB_MEMORY")
+DELTA_DUCKDB_MEMORY = env.get("ZAVOD_DELTA_DUCKDB_MEMORY")
+
 # HTTP settings
 # Connect and read timeout in seconds for the context HTTP session. Can be
 # overridden per-dataset via the `http.timeout` metadata option.
@@ -74,11 +86,12 @@ HTTP_TIMEOUT = 60
 # below Zyte's own budget just burns the work it already did and, because
 # configure_session retries the POST, multiplies one slow page into a long stall.
 # Overridable per-dataset via the `http.zyte_timeout` metadata option.
-ZYTE_TIMEOUT = int(env.get("ZAVOD_ZYTE_TIMEOUT", 300))
-HTTP_RETRY_TOTAL = int(env.get("ZAVOD_HTTP_RETRY_TOTAL", 3))
-HTTP_RETRY_BACKOFF_FACTOR = float(env.get("ZAVOD_HTTP_RETRY_BACKOFF_FACTOR", 1.0))
-# urllib.util.Retry.DEFAULT_BACKOFF_MAX is 120
-HTTP_RETRY_BACKOFF_MAX = int(env.get("ZAVOD_HTTP_RETRY_BACKOFF_MAX", 120))
+ZYTE_TIMEOUT = int(env.get("ZAVOD_ZYTE_TIMEOUT", "300"))
+HTTP_RETRY_TOTAL = int(env.get("ZAVOD_HTTP_RETRY_TOTAL", "3"))
+HTTP_RETRY_BACKOFF_FACTOR = float(env.get("ZAVOD_HTTP_RETRY_BACKOFF_FACTOR", "1.0"))
+# Longest wait in seconds between retries, whether from our own exponential backoff
+# or from a Retry-After header sent by the server.
+HTTP_RETRY_BACKOFF_MAX = int(env.get("ZAVOD_HTTP_RETRY_BACKOFF_MAX", "120"))
 
 # Database-backed cache settings
 nk.DB_URL = f"sqlite:///{DATA_PATH.joinpath('zavod.sqlite3').as_posix()}"

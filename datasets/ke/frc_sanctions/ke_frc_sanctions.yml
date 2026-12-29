@@ -31,7 +31,7 @@ data:
   lang: eng
 tags:
   - list.sanction
-  - issuer.africa
+  - risk.terror
 names:
   suggest_weak_alias_person_single_token: true
 

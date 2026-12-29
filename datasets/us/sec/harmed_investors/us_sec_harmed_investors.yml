@@ -12,6 +12,10 @@ description: |
   the defendants or respondents were ordered to pay financial judgments.
   In these instances, the SEC may work to distribute these funds to investors
   who were harmed.
+tags:
+  - list.enforcement
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Securities and Exchange Commission
   acronym: SEC
@@ -1175,3 +1179,37 @@ lookups:
         names:
           - Platinum Wealth Partners Inc.
           - David L. Potter
+      # SEC v. Anthony Caine, et al., Civil Action No. 1:21-cv-02859 (N.D. Ill.)
+      # names four defendants; the two "Ltd." suffixes carry their own commas.
+      - match: Anthony Caine, Anish Parvataneni, LJM Funds Management, Ltd., and LJM Partners, Ltd.
+        names:
+          - Anthony Caine
+          - Anish Parvataneni
+          - LJM Funds Management Ltd.
+          - LJM Partners Ltd.
+      # SEC v. Crown Bridge Partners, LLC, et al., Civil Action No. 1:22-cv-06537
+      # (S.D.N.Y.) names the firm and its two managing members as defendants.
+      - match: Crown Bridge Partners LLC, Soheil Ahdoot, and Sepas Ahdoot
+        names:
+          - Crown Bridge Partners LLC
+          - Soheil Ahdoot
+          - Sepas Ahdoot
+      - match: John Mark Marino, Jason “Jai” Johnson, Abraham Borenstein, and Anthony Brown
+        names:
+          - John Mark Marino
+          - Jason “Jai” Johnson
+          - Abraham Borenstein
+          - Anthony Brown
+      - match: Brian Robert Sodi, Capital Financial Media LLC, and List Data Solutions LLC
+        names:
+          - Brian Robert Sodi
+          - Capital Financial Media LLC
+          - List Data Solutions LLC
+      - match: Charlie Abujudeh, Matthew Nicosia, William (“Rocky”) Reininger, Fabrizio Di Carlo, Ronald Touchard, and Mark Borden
+        names:
+          - Charlie Abujudeh
+          - Matthew Nicosia
+          - William “Rocky” Reininger
+          - Fabrizio Di Carlo
+          - Ronald Touchard
+          - Mark Borden

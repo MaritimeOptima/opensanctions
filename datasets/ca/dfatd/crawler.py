@@ -5,6 +5,7 @@ from followthemoney.types import registry
 
 from zavod import Context
 from zavod import helpers as h
+from zavod.entity import Entity
 from zavod.util import Element
 
 NAME_SPLITS = [
@@ -24,9 +25,11 @@ ALIAS_SPLITS = [
     "Arabic:",
     "Arabic :",
     "Belarusian:",
+    "Belarussian:",
     "Belarussian :",
     "Russian:",
     "Russian :",
+    "Cyrillic:",
     "Ukrainian:",
     "Ukrainian :",
 ]
@@ -36,7 +39,12 @@ def split_name(name: str) -> list[str]:
     name = squash_spaces(name)
     parts: list[str] = []
     for part in h.multi_split(name, NAME_SPLITS):
-        part = part.rstrip(")").rstrip(";")
+        part = part.rstrip(";")
+        # Splitting on " (also known as" leaves the closing ")" of the alias
+        # behind. A balanced ")" belongs to the name, e.g. an acronym such as
+        # "Marine Industries Organization (MIO)", so only strip unmatched ones.
+        while part.endswith(")") and part.count(")") > part.count("("):
+            part = part[:-1]
         if len(part):
             parts.append(part)
     return parts
@@ -58,12 +66,32 @@ def parse_imo_number(context: Context, value: str | None) -> str | None:
     return res.value
 
 
+def apply_bilingual(context: Context, entity: Entity, prop: str, value: str) -> None:
+    # Most values hold the English and the French text in one field, split by
+    # "|", e.g. "Oil Tanker | Pétrolier" or "Major General | major-général".
+    # Some values hold only one text, e.g. "Brigadier" or "Dr.".
+    parts = value.split("|")
+    if len(parts) == 1:
+        entity.add(prop, squash_spaces(value))
+    elif len(parts) == 2:
+        english, french = parts
+        entity.add(prop, squash_spaces(english), lang="eng", original_value=value)
+        entity.add(prop, squash_spaces(french), lang="fra", original_value=value)
+    else:
+        context.log.warning("Unexpected bilingual value format", prop=prop, value=value)
+        entity.add(prop, value)
+
+
 def crawl(context: Context) -> None:
     path = context.fetch_resource("source.xml", context.data_url)
     context.export_resource(path, XML, title=context.SOURCE_TITLE)
     doc = context.parse_resource_xml(path)
     for node in doc.findall(".//record"):
         parse_entry(context, node)
+    # Unaccepted reviews are not checked while the review mechanics for this
+    # dataset are still being worked out:
+    # https://github.com/opensanctions/opensanctions/issues/5825
+    # assert_all_accepted(context, raise_on_unaccepted=False)
 
 
 def parse_entry(context: Context, node: Element) -> None:
@@ -73,6 +101,19 @@ def parse_entry(context: Context, node: Element) -> None:
             text = child.text.strip()
             if text:
                 row[child.tag] = text
+
+    # The listing date was filled in for every record at once, and dates the
+    # listing rather than an amendment.
+    checksum = h.record_hash(
+        {k: v for k, v in row.items() if k != "DateOfListing-DateDinscription"}
+    )
+    key = "|".join(
+        (
+            row.get("Country-Pays", ""),
+            row.get("Schedule-Annexe", ""),
+            row["Item-NumeroDarticle"],
+        )
+    )
 
     entity_name = row.pop("EntityOrShip-EntiteOuNavire", None)
     given_name = row.pop("GivenName-Prenom", None)
@@ -99,6 +140,8 @@ def parse_entry(context: Context, node: Element) -> None:
     if program is not None and "/" in program:
         country, _ = program.split("/", 1)
 
+    original = h.Names()
+    suggested = h.Names()
     entity = context.make("LegalEntity")
     country_code = registry.country.clean(country)
     entity.id = context.make_id(schedule, country_code, entity_name)
@@ -107,8 +150,12 @@ def parse_entry(context: Context, node: Element) -> None:
         entity.id = context.make_id(schedule, country_code, entity_name, imo_number)
         entity.add("imoNumber", imo_number)
         if entity_name is not None:
-            entity.add("name", squash_spaces(entity_name))
-        entity.add("type", title)
+            vessel_name = squash_spaces(entity_name)
+            entity.add("name", vessel_name)
+            original.add("name", vessel_name)
+            suggested.add("name", vessel_name)
+        if title is not None:
+            apply_bilingual(context, entity, "type", title)
         h.apply_date(entity, "buildDate", dob, original_value=dob_original)
     elif given_name is not None or last_name is not None or dob is not None:
         entity.add_schema("Person")
@@ -123,9 +170,13 @@ def parse_entry(context: Context, node: Element) -> None:
             # birth date can be another 15 years back.
             two_digit_year_base=h.TWO_DIGIT_BIRTH_YEAR_BASE - 15,
         )
-        entity.add("title", title)
+        if title is not None:
+            apply_bilingual(context, entity, "title", title)
     elif entity_name is not None:
-        entity.add("name", split_name(entity_name))
+        original.add("name", entity_name)
+        for name in split_name(entity_name):
+            entity.add("name", name)
+            suggested.add("name", name)
         h.apply_date(entity, "incorporationDate", dob, original_value=dob_original)
         assert dob is None, (dob, entity_name)
 
@@ -147,12 +198,30 @@ def parse_entry(context: Context, node: Element) -> None:
     )
 
     names = squash_spaces(row.pop("Aliases-Alias", ""))
+    if names:
+        original.add("alias", names)
     for name in h.multi_split(names, ALIAS_SPLITS):
         trim_name = squash_spaces(name)
         # if " or " in trim_name:
         #     print("ALIAS", trim_name)
         entity.add("alias", trim_name)
+        suggested.add("alias", trim_name)
+
+    # Person names are built from the separate name part columns, so only
+    # their aliases go to review.
+    is_irregular, suggested = h.check_names_regularity(entity, suggested)
+    h.review_names(
+        context,
+        entity,
+        original=original,
+        suggested=suggested,
+        is_irregular=is_irregular,
+    )
 
     context.audit_data(row)
+    # Amending regulations are made, registered and in force on the same day.
+    h.finalize_sanction(
+        context, sanction, effective_on_listing=True, key=key, checksum=checksum
+    )
     context.emit(entity)
     context.emit(sanction)

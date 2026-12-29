@@ -1,12 +1,12 @@
 from rigour.mime.types import XLSX
-from openpyxl import load_workbook
+from python_calamine import CalamineWorkbook
 import re
 
 from zavod import Context, helpers as h
 
 AKA_MATCH = r"\(aka ([^)]+)\)"
 
-SKIPROWS = 10
+SKIPROWS = 1
 
 
 def crawl_item(row: dict[str, str | None], context: Context) -> None:
@@ -52,7 +52,9 @@ def crawl_item(row: dict[str, str | None], context: Context) -> None:
             entity.add("idNumber", ln)
 
     entity.add("topics", "debarment")
-    entity.add("sector", row.pop("provider_type"))
+    sector = row.pop("provider_type")
+    if sector != "N/A":
+        entity.add("sector", sector)
 
     sanction = h.make_sanction(context, entity)
     termination_date = row.pop("exclusion_date")
@@ -83,8 +85,10 @@ def crawl(context: Context) -> None:
     path = context.fetch_resource("list.xlsx", excel_url)
     context.export_resource(path, XLSX, title=context.SOURCE_TITLE)
 
-    wb = load_workbook(path, read_only=True)
-    assert wb.active is not None
+    workbook = CalamineWorkbook.from_path(path)
+    assert len(workbook.sheet_names) == 1, workbook.sheet_names
 
-    for item in h.parse_xlsx_sheet(context, wb.active, skiprows=SKIPROWS):
+    for item in h.parse_xlsx_sheet(
+        context, workbook.get_sheet_by_index(0), skiprows=SKIPROWS
+    ):
         crawl_item(item, context)

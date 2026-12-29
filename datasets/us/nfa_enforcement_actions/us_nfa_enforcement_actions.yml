@@ -53,8 +53,9 @@ dates:
   formats: ["%Y-%m-%dT%H:%M:%S"]
 tags:
   - list.enforcement
-  - issuer.west
+  - publisher.mnfu
   - sector.financial
+  - risk.misconduct
 
 assertions:
   min:

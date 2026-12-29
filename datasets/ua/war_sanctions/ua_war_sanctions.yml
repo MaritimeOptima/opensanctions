@@ -4,6 +4,9 @@ prefix: ua-ws
 coverage:
   frequency: daily
   start: 2024-11-28
+deploy:
+  memory: 1920Mi
+  memory_limit: 1920Mi
 load_statements: true
 ci_test: false
 summary: >
@@ -64,6 +67,7 @@ publisher:
 tags:
   - target.ru
   - sector.maritime
+  - sector.defense
 url: https://war-sanctions.gur.gov.ua/en
 data:
   url: "https://war-sanctions.gur.gov.ua/en"
@@ -91,10 +95,38 @@ assertions:
         asset: 700
       UnknownLink:
         role: 1500
+    # Not every page has every field, so no property is required per entity. A change to
+    # the page structure can drop a property from all entities, which these minima detect.
+    # Detail pages stay cached for up to 10 days, so such a drop shows up gradually. The
+    # minima are about 5 points below the healthy fill rates, so the run fails in the
+    # first days of the change.
+    property_fill_rate:
+      Vessel:
+        name: 0.95
+        imoNumber: 0.95
+        type: 0.95
+        buildDate: 0.95
+        deadweightTonnage: 0.87
+        grossRegisteredTonnage: 0.84
+        pastFlags: 0.79
+        previousName: 0.76
+        flag: 0.75
+        callSign: 0.73
+        mmsi: 0.73
+      LegalEntity:
+        country: 0.93
+        registrationNumber: 0.8
+        taxNumber: 0.68
+      Person:
+        birthDate: 0.78
+        position: 0.6
+        taxNumber: 0.6
+        jurisdiction: 0.53
+        birthPlace: 0.45
   max:
     schema_entities:
       Organization: 100
-      Person: 7000
+      Person: 14000
       Vessel: 2500
       LegalEntity: 9000
       Company: 3000
@@ -156,6 +188,8 @@ lookups:
         value: 1979-10-18
       - match: '19 .03.1976'
         value: 1976-03-19
+      - match: '12.10 1976'
+        value: 1976-10-12
       - match: '21,09,1979'
         value: 1979-09-21
       - match: 21.03.961
@@ -217,6 +251,8 @@ lookups:
           - 10.01.yyyy
           - 0196-11-29
         value: null
+      - match: "08.08 1959"
+        value: 1959-08-08
   type.country:
     options:
       - match:
@@ -231,8 +267,25 @@ lookups:
         value: bm
       # GUR's label for companies in the temporarily occupied territories of Ukraine,
       # which now operate under Russian jurisdiction.
-      - match: TOT Ukraine
+      - match:
+          - TOT Ukraine
+          - ТОТ України
+          - ВОТ Украины
         value: ru
+      # Country names the /en pages served in Russian during the December 2026 relabelling.
+      - match: Коморские острова
+        value: km
+      - match: Каймановы острова
+        value: ky
+      - match: Фарерские острова
+        value: fo
+      - match: Белоруссия (Беларусь)
+        value: by
+      # Country names the /en vessel pages leave in Ukrainian.
+      - match: Сент-Кіттс і Невіс
+        value: kn
+      - match: Сент-Вінсент і Гренадини
+        value: vc
       # Historical state; map to modern Yemen.
       - match: "People's Democratic Republic of Yemen"
         value: ye
@@ -241,6 +294,10 @@ lookups:
         values:
           - "Angola"
           - "Portugal"
+      - match: "Cyprus, Moldova"
+        values:
+          - "Cyprus"
+          - "Moldova"
       - match: "Armenia, russian federation"
         values:
           - "Armenia"
@@ -417,8 +474,19 @@ lookups:
           # Rptd -> Reported https://www.insurancejournal.com/news/international/2024/03/20/765613.htm
           - "Rptd Sold (.+)"
         value: null
+  type.string:
+    options:
+      # Placeholder for an empty birth place on captain cards, where the birth line can also
+      # read "<date> - None".
+      - match:
+          - None
+          - "- None"
+        value: null
   type.identifier:
     options:
+      # Placeholder for an empty tax number on captain cards.
+      - match: None
+        value: null
       - match:
           - 100386629
           - 3266528
@@ -484,8 +552,10 @@ lookups:
           - 1409544P
           - 202101009245
         prop: registrationNumber
-      # Sberbank's SWIFT row runs its head-office and 012 branch codes together.
-      - match: SABRRUMMSABRRUMM012
+      # Sberbank's SWIFT row puts its head-office and 012 branch codes in one value.
+      - match:
+          - SABRRUMMSABRRUMM012
+          - SABRRUMM, SABRRUMM012
         values:
           - SABRRUMM
           - SABRRUMM012

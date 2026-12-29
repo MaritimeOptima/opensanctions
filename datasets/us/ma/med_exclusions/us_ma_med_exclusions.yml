@@ -5,7 +5,6 @@ coverage:
   start: "2024-08-15"
   schedule: "15 4 1,15 * *"
 load_statements: true
-ci_test: false  # Zyte is not available in CI
 summary: >
   Providers who have been suspended or excluded from the MassHealth program.
 description: |
@@ -14,8 +13,10 @@ description: |
   > suspensions or exclusions effective on or after March 23, 2010. They are listed according to
   > the provider type at the time of such action.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: MassHealth
   description:
@@ -48,5 +49,10 @@ assertions:
 lookups:
   type.identifier:
     options:
+      # "Suspended/Excluded ..." is the spreadsheet's own title, which the publisher
+      # occasionally leaks into the NPI cell of a provider row. The trailing
+      # "effective through <month> <year>" is refreshed on each update, so match on
+      # the stable prefix.
       - match: NONE
+        contains: Suspended/Excluded MassHealth Providers effective through
         value: null

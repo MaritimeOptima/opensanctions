@@ -1,17 +1,20 @@
-import pytest
-import requests_mock
 from base64 import b64encode
 
+import pytest
+import requests_mock
+
 from zavod.archive import dataset_data_path
-from zavod.tests.util import make_context
-from zavod.meta.dataset import Dataset
 from zavod.extract.zyte_api import (
     UnblockFailedException,
+    ZyteAPIRequest,
+    fetch,
     fetch_html,
     fetch_json,
     fetch_resource,
     fetch_text,
 )
+from zavod.meta.dataset import Dataset
+from zavod.tests.util import make_context
 
 
 def test_browser_html(testdataset1: Dataset):
@@ -277,6 +280,88 @@ def test_fetch_text(testdataset1: Dataset):
         assert charset == "utf-8", charset
         assert text == "Hello, World!", text
         assert m.call_count == 1
+        assert "customHttpRequestHeaders" not in m.request_history[0].json()
+
+    context.close()
+
+
+def test_fetch_final_url(testdataset1: Dataset):
+    context = make_context(testdataset1)
+
+    with requests_mock.Mocker() as m:
+        m.post(
+            "https://api.zyte.com/v1/extract",
+            json={
+                "httpResponseBody": b64encode(b"<html></html>").decode(),
+                "httpResponseHeaders": [],
+                "statusCode": 200,
+                "url": "https://test.com/(S(abc))/default.aspx",
+            },
+        )
+        result = fetch(context, ZyteAPIRequest(url="https://test.com/default.aspx"))
+        assert result.url == "https://test.com/(S(abc))/default.aspx", result.url
+
+    context.close()
+
+
+def test_fetch_text_headers(testdataset1: Dataset):
+    context = make_context(testdataset1)
+    url = "https://test.com/page"
+
+    with requests_mock.Mocker() as m:
+        m.post(
+            "https://api.zyte.com/v1/extract",
+            json={
+                "httpResponseBody": b64encode(b'0:{"page": 1}').decode(),
+                "httpResponseHeaders": [
+                    {"name": "content-type", "value": "text/x-component"}
+                ],
+                "statusCode": 200,
+            },
+        )
+        cached, media_type, _, text = fetch_text(
+            context, url, headers={"RSC": "1"}, cache_days=1
+        )
+        assert not cached
+        assert media_type == "text/x-component", media_type
+        assert text == '0:{"page": 1}', text
+        request_body = m.request_history[0].json()
+        assert request_body["customHttpRequestHeaders"] == [
+            {"name": "RSC", "value": "1"}
+        ], request_body
+
+        # The headers are part of the cache key: the same URL without them is
+        # a different response and must not be served from the cache.
+        cached, _, _, _ = fetch_text(context, url, headers={"RSC": "1"}, cache_days=1)
+        assert cached
+        cached, _, _, _ = fetch_text(context, url, cache_days=1)
+        assert not cached
+        assert m.call_count == 2
+
+    context.close()
+
+
+def test_fetch_session(testdataset1: Dataset):
+    context = make_context(testdataset1)
+    url = "https://test.com/listing"
+
+    with requests_mock.Mocker() as m:
+        m.post(
+            "https://api.zyte.com/v1/extract",
+            json={
+                "httpResponseBody": b64encode(b"<p>1</p>").decode(),
+                "statusCode": 200,
+            },
+        )
+        first = fetch(context, ZyteAPIRequest(url=url, session_id="abc"))
+        assert m.request_history[0].json()["session"] == {"id": "abc"}
+
+        # A session ID differs per run, so it must not change the cache key.
+        second = fetch(context, ZyteAPIRequest(url=url, session_id="xyz"))
+        assert first.cache_fingerprint == second.cache_fingerprint
+
+        fetch(context, ZyteAPIRequest(url=url))
+        assert "session" not in m.request_history[2].json()
 
     context.close()
 
@@ -307,6 +392,45 @@ def test_fetch_json(testdataset1: Dataset):
         req_heads = request_body["customHttpRequestHeaders"]
         expected_req_heads = [{"name": "Accept", "value": "application/json"}]
         assert req_heads == expected_req_heads, request_body
+
+    context.close()
+
+
+def test_fetch_json_headers(testdataset1: Dataset):
+    context = make_context(testdataset1)
+
+    with requests_mock.Mocker() as m:
+        m.post(
+            "https://api.zyte.com/v1/extract",
+            json={
+                "httpResponseBody": b64encode(b'{"name": "Sally"}').decode(),
+                "httpResponseHeaders": [
+                    {"name": "content-type", "value": "application/json"}
+                ],
+                "statusCode": 200,
+            },
+        )
+        fetch_json(
+            context,
+            "https://test.com/data.json",
+            headers={"Accept-Language": "he"},
+        )
+        request_body = m.request_history[0].json()
+        assert request_body["customHttpRequestHeaders"] == [
+            {"name": "Accept", "value": "application/json"},
+            {"name": "Accept-Language", "value": "he"},
+        ]
+
+        # Given headers override the default Accept header.
+        fetch_json(
+            context,
+            "https://test.com/data.json",
+            headers={"Accept": "application/vnd.api+json"},
+        )
+        request_body = m.request_history[1].json()
+        assert request_body["customHttpRequestHeaders"] == [
+            {"name": "Accept", "value": "application/vnd.api+json"},
+        ]
 
     context.close()
 

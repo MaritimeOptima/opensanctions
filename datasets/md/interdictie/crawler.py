@@ -1,10 +1,12 @@
 import re
 from collections.abc import Iterator
+
 from lxml import html
 from rigour.mime.types import HTML
 
 from zavod import Context, Entity
 from zavod import helpers as h
+from zavod.extract import zyte_api
 
 REGEX_DELAY = re.compile(r".+(\d{2}[\.\/]\d{2}[\.\/]\d{4})$")
 # e.g. 6/23 from "6/23 din 02.05.2023"
@@ -38,7 +40,10 @@ ROLES = {
 
 
 def crawl(context: Context) -> None:
-    path = context.fetch_resource("source.html", context.data_url)
+    # The source blocks IP addresses outside Moldova.
+    _, _, _, path = zyte_api.fetch_resource(
+        context, "source.html", context.data_url, HTML, geolocation="MD"
+    )
     context.export_resource(path, HTML, title=context.SOURCE_TITLE)
     with open(path) as fh:
         doc = html.parse(fh)
@@ -73,7 +78,7 @@ def crawl(context: Context) -> None:
         decision_raw = row.pop("nr_si_data_deciziei_agentiei")
         assert decision_raw is not None
         sanction_num, decision_date = parse_sanction_decision(context, decision_raw)
-        sanction = h.make_sanction(context, entity, sanction_num)
+        sanction = h.make_sanction(context, entity, key=sanction_num)
         sanction.add("authorityId", sanction_num)
         reason = row.pop(
             "expunerea_succinta_a_temeiului_de_includere_in_lista_a_operatorului_economic"
@@ -130,7 +135,7 @@ def clean_control_string(text: str) -> str:
 def crawl_control(
     context: Context, entity: Entity, date: str | None, text: str
 ) -> None:
-    entities = []
+    related_entities = []
     text = clean_control_string(text)
     match = re.match(REGEX_MEMBER_GROUPS, text)
 
@@ -162,11 +167,11 @@ def crawl_control(
                 else:
                     members.append(unknown)
 
-        entities += list(make_ownerships(context, entity, date, owners))
-        entities += list(make_members(context, entity, date, members))
+        related_entities += list(make_ownerships(context, entity, date, owners))
+        related_entities += list(make_members(context, entity, date, members))
 
-    for entity in entities:
-        context.emit(entity)
+    for related_entity in related_entities:
+        context.emit(related_entity)
 
 
 def make_ownerships(

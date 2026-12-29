@@ -4,7 +4,7 @@ Excellent dataset metadata is a relatively low-effort way to demonstrate the tra
 
 Remember to give the context that people from different countries need to make sense of systems they are not entirely familiar with. Share what you learned when figuring out what a source dataset represents.
 
-Metadata fields are user-facing prose. Knowledge addressed to future maintainers of the crawler — failure modes, source quirks, the purpose of a lookup — belongs in [YAML comments](#maintainer-notes-yaml-comments) instead.
+Metadata fields are user-facing prose. State only facts you can trace to a trustworthy public source. Knowledge addressed to future maintainers of the crawler — failure modes, source quirks, the purpose of a lookup — belongs in [YAML comments](#maintainer-notes-yaml-comments) instead.
 
 Use the `.yml` extension.
 
@@ -39,6 +39,7 @@ Keep out of the description:
 - Per-record field listings ("records each person with their name, gender and date of birth") — that is visible from the data and its statistics, and drifts as the crawler changes.
 - Routine ETL mechanics: fetching, parsing, pagination, lookups.
 - Sourcing narration ("the data is sourced from the official website") — that is what `publisher` and `data.url` convey.
+- Counts of members, seats or records (in the `summary` too), which go stale with each update.
 
 ## Maintainer notes (YAML comments)
 
@@ -47,17 +48,20 @@ Document technical knowledge about the crawler as `#` comments in the `.yml`, ad
 - A top-of-file comment block for crawler-level notes: known failure modes and how to handle them, source publication quirks, runbooks for recurring warnings.
 - A short comment above each lookup that is not a plain type lookup (`type.country`, `type.date`, …), explaining its structure and purpose: what raw values it matches, and what the crawler does with the result.
 
-Comments record known facts — observed failures, documented source behaviour, decisions that were made — never speculation. Good examples: `datasets/cn/sanctions/cn_sanctions.yml` (a runbook for handling designation-notice warnings), `datasets/fr/tresor/fr_tresor_gels_avoir.yml` (one-line annotations on the groups within a large lookup).
+Comments record known facts — observed failures, documented source behaviour, decisions that were made — never speculation. Keep existing comments that still hold. Good examples: `datasets/cn/sanctions/cn_sanctions.yml` (a runbook for handling designation-notice warnings), `datasets/fr/tresor/fr_tresor_gels_avoir.yml` (one-line annotations on the groups within a large lookup).
 
 ## Properties
 
 ### Basics
 
+The dataset name is the `.yml` file name stem, e.g. `us_ofac_sdn`; don't set `name` in the file.
+
 - `entry_point` e.g. `crawler.py:crawl_peps` - the file name, optionally followed by a method name called by the zavod `crawl` command. Defaults to the `crawler.py:crawl` calling an entry point in the dataset directory.
 - `prefix` - The prefix used by entity id helpers, e.g. `gb-coh` or `ofac` - try to make this short but unique across datasets, unless you would like different datasets to intentionally generate overlapping keys. See the [entity ID guide](best_practices/entity_id.md) for the shape and stability rules that apply to IDs.
 - `url` - the home page or most authoritative place where someone can read about this particular dataset at its source. E.g If a source publishes 5 different datasets, try to link to the page describing the data actually contained in this dataset.
-- `disabled` - boolean, default `false`. Set to `true` for sources that are not available any more or should not be crawled at the moment: no crawl job is deployed and the coverage frequency is forced to `never`, but the metadata still gets published.
-- `hidden` - boolean, default `false`. Set to `true` to keep the dataset out of the website and other user interfaces while still running and publishing it.
+- `disabled` - boolean, default `false`. Set to `true` for datasets that should not be crawled at the moment: no crawl job is deployed and the coverage frequency is forced to `never`.
+- `deprecation` - a Markdown notice shown on the dataset's page. Setting it marks the dataset as deprecated and requires `coverage.end`. See [Deprecating a dataset](best_practices/deprecation.md).
+- `hidden` - boolean, default `false`. Set to `true` to keep the dataset out of the listings on the website and other user interfaces, and out of search engines, while still running and publishing it. Its page stays reachable by URL.
 
 ### Data Coverage
 
@@ -95,33 +99,78 @@ Comments record known facts — observed failures, documented source behaviour, 
 
 ### Tags
 
-`tags` are a controlled vocabulary used to categorize datasets by shared attributes such as legal basis, list type, target country, or sector. They support cross-referencing within specific scopes, such as distinguishing between sanctions, PEPs, and regulatory actions, and enable users to select the most relevant datasets for a given country, sector, or risk category.
+`tags` are a controlled vocabulary used to categorize datasets by shared attributes such as list type, publisher, target country, or sector. They support cross-referencing within specific scopes, such as distinguishing between sanctions, PEPs, and regulatory actions, and enable users to select the most relevant datasets for a given country, sector, or risk category.
 
-Currently, tags cover the following dimensions:
-- list type (e.g. `list.sanction`, `list.pep`);
-- issuer and jurisdiction (e.g. `issuer.west`, `juris.eu`);
-- target countries (e.g. `target.ru`, `target.us`)
-- sectors (e.g. `sector.financial`, `sector.maritime`)
-- risk themes (e.g. `risk.klepto`).
+Each tag begins with a prefix naming the dimension it describes:
 
-Tag matching is by exact string, not by prefix: a dataset tagged only `list.pep.bulk` does not match `list.pep`. Sub-tags qualify a base tag and should be applied alongside it — `list.pep.bulk` marks PEP datasets (also tagged `list.pep`) that are excluded from broad PEP cross-referencing, such as declaration registries and sub-national officeholder lists.
+- `list.*` - the type of list (e.g. `list.sanction`, `list.pep`, `list.debarment`, `list.export`).
+- `sector.*` - the industry the dataset covers (e.g. `sector.financial`, `sector.maritime`, `sector.health`).
+- `publisher.*` - the publisher's country, and the blocs or coalitions it belongs to (e.g. `publisher.fr`, `publisher.europe`, `publisher.mnfu`).
+- `target.*` - the countries it is aimed at (e.g. `target.ru`, `target.kp`).
+- `risk.*` - the risk theme its subjects are associated with (e.g. `risk.klepto`, `risk.slavery`).
+
+A dataset usually carries tags from several of these dimensions.
+
+Tags match by exact string, not by prefix: `list.pep.bulk` does not match `list.pep`. A sub-tag is usually applied alongside its base tag, as `list.pep.bulk` is with `list.pep`. Some sub-tags are applied without their base tag to keep a dataset out of the broader scope: `list.sanction.counter` is not tagged `list.sanction`.
+
+**Note:** a `target.*` tag must not be the publisher's own country. A domestic list is already identified by its `publisher.*` tag.
 
 You can find a full overview of available tags [here](https://www.opensanctions.org/docs/metadata/).
+
+#### List types and risks
+
+Choose the `list.*` tag by what being listed means for the subject:
+
+- `list.sanction` - designations that freeze assets or prohibit dealings, including terrorist designations and proscribed organizations.
+- `list.wanted` - people sought by law enforcement.
+- `list.enforcement` - registers of enforcement actions, such as fines and rulings by a regulator.
+- `list.debarment` - bans from an activity, such as public procurement, a regulated market, a healthcare program, or a company directorship.
+- `list.export` - export control lists.
+- `list.watch` - regulator warnings, security advisories, investment exclusions, and other watchlists that don't fit the types above; usually paired with a `risk.*` tag.
+- `list.pep` - politically exposed persons.
+- `list.pep.bulk` - added alongside `list.pep` for PEP datasets that should be left out of broad PEP cross-referencing, such as asset declaration registries and lists of sub-national officeholders.
+
+Then add a `risk.*` tag that names the risk behind the listing, where one fits.
+
+- `risk.terror` - terrorism or terrorist financing.
+- `risk.misconduct` - breaches of conduct rules found by a regulator, court, or public body, such as fraud, market abuse, or unfitness to act.
+- `risk.unlicensed` - financial services or gambling offered without the required authorization.
+- `risk.tech` - technology security, such as military end users, restricted research partners, or untrusted telecoms equipment.
+- `risk.klepto` - kleptocracy or grand corruption.
+- `risk.slavery` - forced labor, human trafficking, or modern slavery.
+
+The two dimensions are independent: a terrorist asset freeze list is `list.sanction` with `risk.terror`, and a list of fugitives wanted for terrorism is `list.wanted` with `risk.terror`.
+
+#### Derived tags
+
+Some tags are added automatically when the dataset is loaded, so don't set them by hand in the dataset YAML:
+
+- `publisher.<country>` from `publisher.country`, when the publisher is `official: true`, the country isn't `zz`, and the dataset isn't tagged `list.pep`.
+- `publisher.<bloc>` for each bloc the publisher country belongs to, under the same conditions. The blocs are defined in `PUBLISHER_BLOCS` in `zavod/meta/tags.py`.
+
+Coalition tags that aren't derived from the publisher country, such as `publisher.mnfu`, are still set by hand.
+
+`publisher.mnfu` marks the sanctions screening coalition. Unlike the derived tags, it doesn't go on every official dataset from a member. Set it only on official, active, primary `list.sanction`, `list.export`, `list.enforcement` and `list.debarment` datasets published by the EU, an EEA member state, Switzerland, the UK, the US, Canada, Australia, New Zealand, Monaco or Japan. The name refers to the Multinational Force Ukraine coalition, but this country set is fixed here and doesn't follow that coalition's membership.
 
 ### Deployment
 
 The `deploy` section configures the Kubernetes job that runs the crawler in production. It is consumed by the deployment tooling, not by zavod itself. Override the defaults only when a crawler demonstrably needs it:
 
 - `deploy`
-    - `memory` / `memory_limit` - memory request and limit (defaults `700Mi` / `1600Mi`), e.g. `2000Mi` for crawlers that hold large source files in memory.
+    - `memory` / `memory_limit` - memory request and limit (defaults `700Mi` / `1600Mi`). See also the `ZAVOD_STORE_DUCKDB_MEMORY` and `ZAVOD_DELTA_DUCKDB_MEMORY` env var settings.
     - `cpu` / `cpu_limit` - CPU request and limit (defaults `200m` / `1600m`).
+    - `env` - environment variables for the job, overriding those common to all jobs, e.g. `NOMENKLATURA_DUCKDB_THREADS: "2"`
     - `disk` / `disk_limit` - scratch disk (default `9Gi`) for crawlers that download large source archives.
     - `premium` - `boolean` - whether its compute instance may be evicted, restarting the job. Set to `true` for jobs running for several hours.
     - `schedule` - cron schedule; only consulted when `coverage.schedule` is not set.
+    - `run_on_change_files` - list of globs, relative to the dataset directory (default `["**/*"]`, all files in the directory). A deploy that changes any matching file starts an immediate run of the crawler. Datasets that share a directory list only their own YAML and code files, so that a change to one dataset does not start a run of the others.
+
+!!! info "Diagnosing out-of-memory failures"
+    When an export fails, the error says which part ran out: an OutOfMemoryException naming duckdb_batch.py is the store, one in runtime/delta.py is the delta, and exit code 137 means the container ran out, usually because DuckDB's limits leave too little for Python.
 
 ### Continuous Integration
 
-- `ci_test` - boolean, default `true`. If true, the crawler is run when its python or yaml is modified in CI. Set to false for extremely slow crawlers, or those that require credentials, and then take extra care when modifying them.
+- `ci_test` - boolean, default `true`. If true, the crawler is run when its python or yaml is modified in CI. Set to false for extremely slow crawlers, those that make many Zyte requests, or those that require credentials, and then take extra care when modifying them.
 
 ### Exports
 
@@ -138,7 +187,7 @@ The `deploy` section configures the Kubernetes job that runs the crawler in prod
 
 ### HTTP options
 
-HTTP requests for GET requests are automatically retried for connection and HTTP errors. Some of this retry behaviour can be configured from the dataset metadata if needed.
+HTTP requests for GET requests are automatically retried for connection and HTTP errors. Some of this retry behaviour can be configured from the dataset metadata if needed. A `Retry-After` header sent by the server is respected up to a maximum wait of 120 seconds per retry (`ZAVOD_HTTP_RETRY_BACKOFF_MAX`).
 
 - `http`
     - `user_agent`: string, defaults to the value of the FTM_USER_AGENT setting. Set a custom value for the `User-Agent` header if needed.
@@ -146,6 +195,7 @@ HTTP requests for GET requests are automatically retried for connection and HTTP
     - `zyte_timeout`: integer in seconds, default `300`. Connect and read timeout for Zyte API requests, which is separate because the timeout covers a whole proxied fetch — exit node selection, browser rendering and Zyte's own ban retries — rather than a single request to the source. Lower it only to fail faster on a source known to be unreachable; timing out below Zyte's own budget discards work it has already done.
     - `backoff_factor`: float, default `1`. [Scales the exponential backoff](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry.DEFAULT_ALLOWED_METHODS:~:text=with%20None.-,backoff_factor,-(float)%20%E2%80%93).
     - `max_retries`: integer in seconds, default `3`
+    - `min_interval`: float in seconds, default `0` (no pacing). Minimum time between the start of one request and the next, for sources with a rate limit. It applies to all requests made using the context's HTTP session, whichever host they go to. Cached responses don't wait, and automatic retries follow `backoff_factor` instead.
     - `retry_methods`: List of strings, [default](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry.DEFAULT_ALLOWED_METHODS) `['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PUT', 'TRACE']`
     - `retry_statuses`: List of integers of HTTP error codes to retry, default `[413, 429, 500, 502, 503, 504]`.
 

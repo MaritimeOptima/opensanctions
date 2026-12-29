@@ -1,33 +1,58 @@
-from csv import DictReader
 import uuid
-from followthemoney.cli.util import path_entities
-from followthemoney import Statement, ValueEntity
-from followthemoney.statement import CSV, read_path_statements
+from collections.abc import Mapping
+from csv import DictReader
+from datetime import datetime
 from json import load, loads
+from types import MappingProxyType
+
+import pytest
+import structlog
+from followthemoney import Statement, ValueEntity
+from followthemoney.cli.util import path_entities
+from followthemoney.statement import CSV, read_path_statements
 from nomenklatura import Resolver
 from nomenklatura.judgement import Judgement
-from datetime import datetime
 from structlog.testing import capture_logs
 
 from zavod import settings
+from zavod.archive import (
+    ISSUES_FILE,
+    clear_data_path,
+    dataset_artifact_directory,
+    dataset_artifact_path,
+)
+from zavod.crawl import crawl_dataset
 from zavod.entity import Entity
 from zavod.exporters import export_dataset
 from zavod.exporters.common import Exporter, ExportView
-from zavod.archive import clear_data_path, dataset_artifact_directory
 from zavod.exporters.ftm import FtMExporter
 from zavod.exporters.names import NamesExporter
 from zavod.exporters.simplecsv import SimpleCSVExporter
 from zavod.exporters.statements import StatementsCSVExporter
+from zavod.logs import configure_logging, reset_logging
 from zavod.meta import Dataset, get_catalog, load_dataset_from_path
-from zavod.crawl import crawl_dataset
-from zavod.tests.conftest import DATASET_2_YML, COLLECTION_YML
-from zavod.tests.exporters.util import harnessed_export
-from zavod.tests.util import get_test_view, make_context
 from zavod.runtime.resources import DatasetResources
 from zavod.runtime.statistics import Statistics
-import pytest
+from zavod.tests.conftest import COLLECTION_YML, DATASET_2_YML
+from zavod.tests.exporters.util import harnessed_export
+from zavod.tests.util import (
+    finish_statements,
+    get_test_store,
+    get_test_view,
+    make_context,
+)
 
 TIME_SECONDS_FMT = "%Y-%m-%dT%H:%M:%S"
+
+# Every RECORD_TYPE the Senzing exporter can emit (zavod/exporters/senzing.py).
+# testdataset1 only holds Person/Organization, but the set must track the code.
+SENZING_RECORD_TYPES = {
+    "PERSON",
+    "ORGANIZATION",
+    "AIRCRAFT",
+    "VESSEL",
+    "VEHICLE",
+}
 
 default_exports = {
     "entities.ftm.json",
@@ -43,24 +68,28 @@ def emit_entity(
     ds: Dataset,
     schema: str,
     id_: str | None = None,
-    properties: dict[str, list[str]] = {},
+    properties: Mapping[str, list[str]] = MappingProxyType({}),
 ) -> Entity:
     context = make_context(ds)
     context.begin()
 
     entity = Entity.from_data(
         context.dataset,
-        {"schema": schema, "id": id_ or uuid.uuid4(), "properties": properties},
+        {"schema": schema, "id": id_ or uuid.uuid4(), "properties": dict(properties)},
     )
     context.emit(entity)
 
+    finish_statements(context)
     context.close()
     return entity
 
 
 def export(dataset: Dataset) -> None:
-    view = get_test_view(dataset, clear=True)
-    export_dataset(dataset, settings.RUN_VERSION, view)
+    store = get_test_store(dataset)
+    try:
+        export_dataset(dataset, settings.RUN_VERSION, store)
+    finally:
+        store.close()
 
 
 def read_exported_entities(dataset: Dataset) -> list[ValueEntity]:
@@ -99,10 +128,16 @@ def test_export(testdataset1: Dataset):
             assert r in resources
 
     with open(dataset_path / "senzing.json") as senzing_file:
-        entities = [loads(line) for line in senzing_file.readlines()]
+        entities = [loads(line) for line in senzing_file]
         assert len(entities) == 8
+        # RECORD_TYPE is a feature inside the single-list FEATURES schema, like every
+        # other feature; only DATA_SOURCE/RECORD_ID/LAST_CHANGE/URL stay top-level.
         for ent in entities:
-            assert ent["RECORD_TYPE"] in {"PERSON", "ORGANIZATION"}
+            record_types = [
+                f["RECORD_TYPE"] for f in ent["FEATURES"] if "RECORD_TYPE" in f
+            ]
+            assert len(record_types) == 1, record_types
+            assert record_types[0] in SENZING_RECORD_TYPES
 
     with open(dataset_path / "statistics.json") as statistics_file:
         statistics = load(statistics_file)
@@ -110,7 +145,7 @@ def test_export(testdataset1: Dataset):
         assert statistics["target_count"] == 6
 
     with open(dataset_path / "targets.nested.json") as targets_nested_file:
-        targets = [loads(r) for r in targets_nested_file.readlines()]
+        targets = [loads(r) for r in targets_nested_file]
         assert len(targets) == 6
         for target in targets:
             assert target["schema"] in {"Person", "Organization", "Company"}
@@ -159,14 +194,14 @@ def test_custom_export_config(testdataset2_export: Dataset):
     with open(dataset_path / "index.json") as index_file:
         index = load(index_file)
         resources = {r["name"] for r in index["resources"]}
-        for r in {"names.txt", "securities.csv"}:
+        for r in ("names.txt", "securities.csv"):
             assert r in resources
         for r in default_exports - {"names.txt", "securities.csv"}:
             assert r not in resources
 
     with open(dataset_path / "resources.json") as resources_file:
         resources = {r["name"] for r in load(resources_file)["resources"]}
-        for r in {"names.txt", "securities.csv"}:
+        for r in ("names.txt", "securities.csv"):
             assert r in resources
         for r in default_exports - {"names.txt", "securities.csv"}:
             assert r not in resources
@@ -376,6 +411,67 @@ def test_statements_preserves_consolidated_removals() -> None:
     assert person.get("name") == ["John Doe"]
 
 
+def test_statements_preserves_removals_of_looked_up_neighbours() -> None:
+    """Statements export must include all original statements of an entity
+    even when an earlier entity's export looked it up and consolidated it.
+
+    The traversal runs in canonical id order, so the target "a-person" is
+    exported first, and its nested export looks up its address "z-address"
+    while the address is still waiting for its own turn in the batch."""
+    catalog = get_catalog()
+    # One dataset per entity: emit_entity runs a whole crawl of its dataset.
+    ds_person = Dataset({"name": "test_stmts_nb_ds_person"})
+    ds_a = Dataset({"name": "test_stmts_nb_ds_a"})
+    ds_b = Dataset({"name": "test_stmts_nb_ds_b"})
+    collection = Dataset(
+        {
+            "name": "test_stmts_nb_collection",
+            "children": [ds_person.name, ds_a.name, ds_b.name],
+            "exports": ["statements.csv", "targets.nested.json"],
+        }
+    )
+    catalog.add(ds_person)
+    catalog.add(ds_a)
+    catalog.add(ds_b)
+    catalog.add(collection)
+
+    emit_entity(
+        ds_person,
+        "Person",
+        id_="a-person",
+        properties={
+            "name": ["Jane Doe"],
+            "topics": ["sanction"],
+            "addressEntity": ["z-address"],
+        },
+    )
+    emit_entity(
+        ds_a,
+        "Address",
+        id_="z-address",
+        properties={"full": ["1 Main Street"], "modifiedAt": ["2023-01-01"]},
+    )
+    emit_entity(
+        ds_b,
+        "Address",
+        id_="z-address",
+        properties={"full": ["1 Main Street"], "modifiedAt": ["2024-01-01"]},
+    )
+
+    export(collection)
+
+    # Consolidation keeps only the latest modifiedAt, drops some equivalent names, etc,
+    # but the statements export must maintain all original statements.
+    dataset_path = dataset_artifact_directory(collection.name, settings.RUN_VERSION)
+    stmts = list(read_path_statements(dataset_path / "statements.csv", CSV))
+    modified = {
+        s.value
+        for s in stmts
+        if s.prop == "modifiedAt" and s.canonical_id == "z-address"
+    }
+    assert modified == {"2023-01-01", "2024-01-01"}, modified
+
+
 def test_consolidate_names_never_remove_ofac_names():
     ds_high_quality = Dataset({"name": "us_ofac_sdn"})
     ds_low_quality = Dataset({"name": "xx_garbage"})
@@ -475,3 +571,38 @@ def test_unknown_exporter_logs_error() -> None:
     with open(dataset_path / "index.json") as fh:
         resources = {r["name"] for r in load(fh)["resources"]}
     assert resources == {"names.txt"}
+
+
+def test_export_view_failure_is_an_issue(testdataset1: Dataset) -> None:
+    """A view that fails to build is an export error, so it must show up in
+    the version's issues and not only in the process log."""
+    # The issue writer is a structlog processor, so logging must be configured.
+    # Cached loggers would keep it after the test and bypass capture_logs() in
+    # later tests.
+    logger = configure_logging()
+    structlog.configure(cache_logger_on_first_use=False)
+    try:
+        _export_with_failing_view(testdataset1)
+    finally:
+        reset_logging(logger)
+        structlog.reset_defaults()
+
+
+def _export_with_failing_view(testdataset1: Dataset) -> None:
+    clear_data_path(testdataset1.name)
+    crawl_dataset(testdataset1, settings.RUN_VERSION)
+    store = get_test_store(testdataset1)
+
+    def fail_view(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("Out of Memory Error")
+
+    store.view = fail_view  # type: ignore[method-assign,assignment]
+    with pytest.raises(RuntimeError):
+        export_dataset(testdataset1, settings.RUN_VERSION, store)
+    store.close()
+
+    path = dataset_artifact_path(testdataset1.name, settings.RUN_VERSION, ISSUES_FILE)
+    with open(path) as fh:
+        issues = load(fh)["issues"]
+    messages = [i["message"] for i in issues if i["level"] == "error"]
+    assert any("Out of Memory Error" in m for m in messages), issues

@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from normality import slugify
-from openpyxl import load_workbook
+from python_calamine import CalamineWorkbook
 from rigour.mime.types import XLSX
 
 from zavod import Context, helpers as h
@@ -23,6 +23,22 @@ def crawl_item(row: dict[str, str | None], context: Context) -> None:
         entity = context.make("Person")
         entity.id = context.make_id(first_name, last_name, npi)
         h.apply_name(entity, first_name=first_name, last_name=last_name)
+        # Some individuals are listed together with the business they operate
+        business_name = row.pop("legal_business_name")
+        if business_name is not None:
+            business = context.make("Organization")
+            business.id = context.make_id(business_name, row.get("affiliated_npi"))
+            business.add("name", business_name)
+            business.add("npiCode", row.get("affiliated_npi"))
+            business.add("country", "us")
+            context.emit(business)
+
+            link = context.make("UnknownLink")
+            link.id = context.make_id(entity.id, "affiliated", business.id)
+            link.add("subject", entity)
+            link.add("object", business)
+            link.add("role", "Affiliated business")
+            context.emit(link)
     elif enrollment_type == "Organization":
         business_name = row.pop("legal_business_name")
         entity = context.make("Organization")
@@ -38,7 +54,9 @@ def crawl_item(row: dict[str, str | None], context: Context) -> None:
     entity.add("npiCode", npi)
     entity.add("npiCode", row.pop("affiliated_npi"))
     entity.add("country", "us")
-    entity.add("sector", row.pop("specialty"))
+    sector = row.pop("specialty")
+    if sector != "N/A":
+        entity.add("sector", sector)
 
     if license_number is not None and license_number != "N/A":
         entity.add(
@@ -57,18 +75,21 @@ def crawl_item(row: dict[str, str | None], context: Context) -> None:
     sanction.add("reason", row.pop("authority"))
     sanction.add("description", sanction_type)
 
-    if sanction_end_date and sanction_end_date not in [
-        "Indefinite",
-        "Federal Authority",
-        "On Payment Plan",
-    ]:
-        if sanction_end_date == "2 Years":
-            # TODO(Leon Handreke): Maybe use date.replace(year=start_date.year + 2)
-            # to more accurately represent the semantics intended by the publisher?
-            sanction_end_datetime = datetime.strptime(
-                sanction_start_date, "%Y-%m-%d"
-            ) + timedelta(days=2 * YEAR_DAYS)
-            sanction_end_date = sanction_end_datetime.date().isoformat()
+    end_date_norm = (sanction_end_date or "").strip().lower()
+    if end_date_norm == "2 years":
+        sanction.add("duration", sanction_end_date)
+        # TODO(Leon Handreke): Maybe use date.replace(year=start_date.year + 2)
+        # to more accurately represent the semantics intended by the publisher?
+        sanction_end_datetime = datetime.strptime(
+            sanction_start_date, "%Y-%m-%d"
+        ) + timedelta(days=2 * YEAR_DAYS)
+        h.apply_date(
+            sanction,
+            "endDate",
+            sanction_end_datetime,
+            original_value=sanction_end_date,
+        )
+    else:
         h.apply_date(sanction, "endDate", sanction_end_date)
 
     is_debarred = h.is_active(sanction)
@@ -90,8 +111,10 @@ def crawl(context: Context) -> None:
     path = context.fetch_resource("list.xlsx", excel_url)
     context.export_resource(path, XLSX, title=context.SOURCE_TITLE)
 
-    wb = load_workbook(path, read_only=True)
-    assert wb.active is not None
+    wb = CalamineWorkbook.from_path(path)
+    # The single sheet is named after the month of publication.
+    assert len(wb.sheet_names) == 1, wb.sheet_names
+    sheet = wb.get_sheet_by_index(0)
 
-    for item in h.parse_xlsx_sheet(context, wb.active):
+    for item in h.parse_xlsx_sheet(context, sheet):
         crawl_item(item, context)

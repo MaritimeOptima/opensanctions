@@ -6,12 +6,16 @@ coverage:
   start: "2015-12-05"
   schedule: "0 */2 * * *"
 deploy:
-  memory: 2500Mi
-  memory_limit: "3000Mi"
+  # Other datasets share this directory and its subdirectories: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - us_ofac_sdn.yml
+    - ofac_advanced.py
+  memory: 3000Mi
+  memory_limit: "4000Mi"
   cpu: "800m"
 load_statements: true
-summary: >
-  The primary United States' sanctions list, specially designated nationals (SDN) part.
+summary: >-
+  Primary US list of sanctioned persons and entities whose assets are blocked
 description: |
   As part of its enforcement efforts, OFAC publishes a list of individuals and
   companies owned or controlled by, or acting for or on behalf of, targeted
@@ -24,21 +28,23 @@ publisher:
   name: Office of Foreign Assets Control
   acronym: OFAC
   description: >
-    OFAC is a divison of the United States Department of the Treasury that administers
+    OFAC is a division of the United States Department of the Treasury that administers
     and enforces economic and trade sanctions based on US foreign policy and national
     security goals against targeted foreign countries and regimes, terrorists,
     international narcotics traffickers, those engaged in activities related to the
     proliferation of weapons of mass destruction, and other threats to the national
-    security, foreign policy or economy of the United​ States.
+    security, foreign policy or economy of the United States.
   country: us
-  url: https://www.treasury.gov/
+  url: https://ofac.treasury.gov/
   official: true
 tags:
   - list.sanction
-  - juris.us
-  - issuer.west
+  - publisher.mnfu
   - sector.maritime
-url: https://www.treasury.gov/resource-center/sanctions/Pages/default.aspx
+  - sector.crypto
+  - sector.energy
+  - sector.securities
+url: https://sanctionslist.ofac.treas.gov/Home/SdnList
 data:
   url: https://www.treasury.gov/ofac/downloads/sanctions/1.0/sdn_advanced.xml
   format: XML
@@ -117,6 +123,7 @@ lookups:
           - CYBER2
           - CYBER3
           - CYBER4
+          - PAIPA
         value: US-CYB
       - match: DRCONGO
         value: US-DRC
@@ -374,6 +381,10 @@ lookups:
           - C.I.N.
           - Registration Certificate Number (Dubai)
           - Entity Code
+          - Codigo Alfanumerico Armonizado del Transportista (CAAT)
+          - Standard Carrier Alpha Code (SCAC)
+          # UK financial regulator firm number (e.g. HAVIN BANK LIMITED, 204481)
+          - Financial Identity Code
         prop: registrationNumber
       - match:
           - Russian State Individual Business Registration Number Pattern (OGRNIP)

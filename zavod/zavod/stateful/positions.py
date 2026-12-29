@@ -1,7 +1,8 @@
+from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from enum import Enum
 from functools import lru_cache
-from collections.abc import Iterator
+from typing import Any
 
 from rigour.dates import ended_before, starts_after
 from rigour.ids.wikidata import is_qid
@@ -36,7 +37,7 @@ class PositionCategorisation:
     topics: list[str]
     """The topics linked to the position, as a list"""
 
-    __slots__ = ["topics", "is_pep"]
+    __slots__ = ["is_pep", "topics"]
 
     def __init__(self, topics: list[str], is_pep: bool | None):
         self.topics = topics
@@ -64,12 +65,12 @@ def categorise(
     stmt = stmt.filter(position_table.c.entity_id == position.id)
     stmt = stmt.filter(position_table.c.deleted_at.is_(None))
     for row in context.db.execute(stmt).fetchall():
+        updates: dict[str, Any] = {"last_seen": settings.RUN_TIME}
         if (
             row.caption != position.caption
             or sorted(row.countries) != countries
             or sorted(row.subnational_areas or []) != subnational_areas
         ):
-            # If the caption or countries have changed, we need to update the row.
             context.log.info(
                 "Updating position metadata",
                 entity_id=position.id,
@@ -77,16 +78,13 @@ def categorise(
                 countries=countries,
                 subnational_areas=subnational_areas,
             )
-            ustmt = position_table.update()
-            ustmt = ustmt.where(position_table.c.id == row.id)
-            updates = {
-                "caption": position.caption,
-                "countries": countries,
-                "subnational_areas": subnational_areas,
-                # "modified_at": settings.RUN_TIME,
-            }
-            ustmt = ustmt.values(updates)
-            context.db.execute(ustmt)
+            updates["caption"] = position.caption
+            updates["countries"] = countries
+            updates["subnational_areas"] = subnational_areas
+        ustmt = position_table.update()
+        ustmt = ustmt.where(position_table.c.id == row.id)
+        ustmt = ustmt.values(updates)
+        context.db.execute(ustmt)
         return PositionCategorisation(
             topics=row.topics,
             is_pep=row.is_pep,
@@ -100,6 +98,7 @@ def categorise(
         "topics": position.get("topics"),
         "dataset": position.dataset.name,
         "created_at": settings.RUN_TIME,
+        "last_seen": settings.RUN_TIME,
         "is_pep": default_is_pep,
     }
     istmt = position_table.insert()
@@ -143,7 +142,7 @@ def categorised_position_qids(context: Context) -> Iterator[tuple[str, bool]]:
             yield row.entity_id, row.is_pep
 
 
-def get_after_office(topics: list[str]) -> timedelta:
+def get_after_office(topics: Sequence[str]) -> timedelta:
     if "gov.national" in topics:
         if "gov.head" in topics:
             return NO_EXPIRATION
@@ -175,6 +174,11 @@ def occupancy_status(
     - ``periodEnd`` (term/period end): past implies ENDED, future implies UNKNOWN
       (e.g. a parliamentary term may still be running but the person may have left)
 
+    Without an end date, the after-office period runs from the latest
+    ``declarationDate``, the last date the person is known to have held the position.
+    A declaration within that period also overrides the maximum-time-in-office check
+    on the start date.
+
     A death date in the past caps the status at ENDED: a deceased person is never
     emitted as a CURRENT or UNKNOWN office-holder.
 
@@ -200,6 +204,7 @@ def occupancy_status(
 
     end_date = max(occupancy.get("endDate"), default=None)
     period_end = max(occupancy.get("periodEnd"), default=None)
+    declaration_date = max(occupancy.get("declarationDate"), default=None)
 
     if not (
         death_date
@@ -207,6 +212,7 @@ def occupancy_status(
         or end_date
         or period_end
         or effective_start_date
+        or declaration_date
         or no_end_implies_current
     ):
         # If we don't have any dates to work with, nor a really well-maintained source,
@@ -265,7 +271,13 @@ def occupancy_status(
         else:
             return OccupancyStatus.ENDED
 
-    if effective_start_date is not None and ended_before(
+    if declaration_date is not None:
+        # A declaration shows the person held the position on that date, so treat
+        # it as the last known in-office date and apply the after-office period
+        # from there.
+        if ended_before(declaration_date, current_time - after_office):
+            return None
+    elif effective_start_date is not None and ended_before(
         effective_start_date, current_time - MAX_OFFICE
     ):
         # start_date is older than MAX_OFFICE threshold - probably not a PEP

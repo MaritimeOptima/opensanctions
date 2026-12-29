@@ -5,6 +5,7 @@ coverage:
   schedule: "31 4 1,15 * *"
   start: "2024-09-26"
 load_statements: true
+ci_test: false
 summary: >
   Medical providers convicted of medicaid fraud in the state of Oregon
 description: |
@@ -17,8 +18,10 @@ description: |
   This dataset contains information about entities that have
   been convicted of state medicaid fraud.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Oregon Health Authority's Program Integrity Audit Unit
   acronym: PIAU

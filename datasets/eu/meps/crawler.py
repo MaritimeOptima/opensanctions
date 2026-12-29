@@ -1,15 +1,12 @@
-import time
 from dataclasses import dataclass
 from typing import Any
 
 from banal import ensure_list
 from requests.exceptions import HTTPError, RetryError
-from rigour.urls import build_url
 
 from zavod import Context
 from zavod import helpers as h
 from zavod.entity import Entity
-from zavod.runtime.http_ import request_hash
 from zavod.stateful.positions import PositionCategorisation, categorise
 
 # One term roster fits in a single response; a full page would mean truncation.
@@ -101,6 +98,7 @@ UNMODELLED_CLASSIFICATIONS: set[str | None] = {
     "DELEGATION_PARLIAMENTARY_ASSEMBLY",
     "DELEGATION_JOINT_COMMITTEE",
     "WORKING_GROUP",
+    "INTERGROUPS",
     "GOVERNING_BODY",
     None,
 }
@@ -120,25 +118,6 @@ class Term:
     number: int
     start: str | None
     end: str | None
-
-
-class LeakyBucketRateLimiter:
-    """Leaky-bucket rate limiter: paces calls to `rate` per second by sleeping."""
-
-    def __init__(self, rate: float) -> None:
-        self._interval = 1.0 / rate
-        self._tat = time.monotonic()
-
-    def acquire(self) -> None:
-        now = time.monotonic()
-        self._tat = max(self._tat, now)
-        if self._tat > now:
-            time.sleep(self._tat - now)
-        self._tat += self._interval
-
-
-# The API allows 500 requests per 5 minutes (~1.67/s); 1.5/s keeps a safety margin.
-rate_limiter = LeakyBucketRateLimiter(1.5)
 
 
 def last_segment(value: Any) -> str | None:
@@ -169,12 +148,6 @@ def fetch_data(
     """Fetch a JSON-LD endpoint and return its `data` array."""
     params.setdefault("format", "application/ld+json")
     url = f"https://data.europarl.europa.eu/api/v2{path}"
-    # Ideally fetch_json would report whether this was a cache hit, or support rate
-    # limiting itself; absent that, recreate its cache fingerprint here so we only
-    # pace on a real network call.
-    fingerprint = request_hash(build_url(url, params))
-    if context.cache.get(fingerprint, max_age=cache_days) is None:
-        rate_limiter.acquire()
     body = context.fetch_json(url, params=params, cache_days=cache_days)
     return ensure_list(body["data"])
 
@@ -341,13 +314,14 @@ def crawl_mep(
             if group_name is not None:
                 political_groups.append((group_name, group_start, group_end))
         elif group == "NATIONAL_POLITICAL_GROUP":
-            # The national party is a political affiliation on the person.
-            party_name = fetch_org_name(
-                context, membership.pop("organization"), org_names
-            )
+            # The national party is a political affiliation on the person. A member
+            # without a national party has a membership with no body (the EP website
+            # shows the party as "-").
+            party_ref = membership.pop("organization", None)
             membership_period(context, membership)
             context.audit_data(membership, ignore=MEMBERSHIP_IGNORE)
-            person.add("political", party_name)
+            if party_ref is not None:
+                person.add("political", fetch_org_name(context, party_ref, org_names))
         elif group not in UNMODELLED_CLASSIFICATIONS:
             context.log.warning(
                 "Unknown membership classification", group=group, mep_id=mep_id

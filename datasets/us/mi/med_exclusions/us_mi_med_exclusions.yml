@@ -22,8 +22,10 @@ description: |
   > letter. Claims for services/items rendered/ordered/prescribed by a provider for whom sanctions have been removed
   > will be honored retroactively to the date the sanction ended.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Michigan Department of Health & Human Services
   acronym: MDHHS

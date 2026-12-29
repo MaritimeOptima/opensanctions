@@ -32,8 +32,10 @@ description: |
   > any potential employees or contractors have not been excluded from participating
   > in the Medicaid program.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Alabama Medicaid
   description: |

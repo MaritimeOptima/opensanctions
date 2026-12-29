@@ -12,11 +12,13 @@ companies into a database.
     team does not automatically assume that responsibility for code contributed by
     others. See our general [inclusion critera](https://www.opensanctions.org/docs/criteria/).
 
-1. File a [GitHub issue](https://github.com/opensanctions/opensanctions/issues)
+1. [Study the source](best_practices/source_recon.md): find the authoritative,
+   still-updated publication and the best way to access it.
+2. File a [GitHub issue](https://github.com/opensanctions/opensanctions/issues)
    to discuss the suggested source.
-2. Create a [YAML metadata](#data-source-metadata) description for the new source.
-3. Create a [Python script](#developing-a-crawler-script) to fetch and process the data.
-4. Address any data normalisation issues the framework might report.
+3. Create a [YAML metadata](#data-source-metadata) description for the new source.
+4. Create a [Python script](#developing-a-crawler-script) to fetch and process the data.
+5. Address any data normalisation issues the framework might report.
 
 ## Data source metadata
 
@@ -90,11 +92,6 @@ Don't worry about the backfill bucket warning - that is not needed when developi
 
 The `Runner failed: Could not load entry point: crawler` error indicates that it looked for our crawler and couldn't find it. Adding the crawler script is the next step.
 
-!!! info "Dry run mode"
-    You can switch zavod to dry run during crawler development by adding the `-d` (or `--dry-run`) flag on the command line. A dry run will not store any of the emitted data, and disable the generation of correct timestamps, which is slow.
-
-    `zavod crawl -d datasets/eu/fsf/eu_fsf_demo.yml`
-
 ## Developing a crawler script
 
 In order to actually feed data into the data source, we need to write a crawler script. The script location is specified in the YAML metadata file as ``entry_point:``. This also means you could reference the same script for multiple data sources, for example in a scenario where two data sources use the API, except with some varied parameters.
@@ -103,6 +100,7 @@ In our example above, we'd create a file in `datasets/eu/fsf/crawler.py` with a 
 
 ```python
 from zavod import Context
+
 
 def crawl(context: Context):
     context.log.info("Hello, World!")
@@ -120,8 +118,8 @@ XML document. The [`context`][zavod.context.Context] provides utility methods th
 ```python
 def crawl(context):
     # Fetch the source data URL specified in the metadata to a local path:
-    source_path = context.fetch_resource('source.xml', context.dataset.data.url)
-    with open(source_path, 'r') as fh:
+    source_path = context.fetch_resource("source.xml", context.dataset.data.url)
+    with open(source_path, "r") as fh:
         print(len(fh.read()))
 
     # You can also register the file as a resource with the dataset that
@@ -133,6 +131,7 @@ Other crawlers might not be as lucky: instead of fetching their source data as a
 
 ```python
 from lxml import html
+
 
 def crawl(context):
     response = context.http.get(context.dataset.data.url)
@@ -150,9 +149,10 @@ Responses from the ``context.http`` session can also be cached using built-in he
 ```python
 from lxml import html
 
-def crawl(context):
-    # Fetch, cache and parse the HTTP response into an lxml DOM:
-    doc = context.fetch_html(context.dataset.data.url, cache_days=7)
+
+def crawl_person(context, url):
+    # Fetch, cache and parse a person's detail page into an lxml DOM:
+    doc = context.fetch_html(url, cache_days=7)
 
     # Query the DOM for specific elements to extract data from:
     for element in doc.findall('.//div[@class="person"]'):
@@ -174,16 +174,16 @@ def crawl(context):
     # This is often ideally derived from its ID in the source database,
     # or a string with the above properties.
     # See the entity ID guide: best_practices/entity_id.md
-    entity.id = context.make_id('Joseph Biden')
+    entity.id = context.make_id("Joseph Biden")
 
     # Assign some property values:
-    entity.add('name', 'Joseph Robinette Biden Jr.')
-    entity.add('alias', 'Joe Biden')
-    entity.add('birthDate', '1942-11-20')
+    entity.add("name", "Joseph Robinette Biden Jr.")
+    entity.add("alias", "Joe Biden")
+    entity.add("birthDate", "1942-11-20")
 
     # Invalid property values ('never' is not a date) will produce a log
     # error:
-    entity.add('deathDate', 'never')
+    entity.add("deathDate", "never")
 
     # Store or update the entity in the database:
     context.emit(entity)
@@ -212,7 +212,7 @@ pager like `less` together to browse and search within the
 and `statistics.json` outputs using a command like
 
 ```bash
-jq . data/datasets/eu_fsf_demo/targets.nested.json --color-output | less -R
+jq . "$(ls data/datasets/eu_fsf_demo/_artifacts/*/targets.nested.json | tail -1)" --color-output | less -R
 ```
 
 Good things to check are
@@ -242,7 +242,7 @@ You may now want to level up your crawler by looking at
 - [helpers](helpers.md) for common tasks,
 - [common patterns](best_practices/patterns.md) for building crawlers,
 - the [data priorities guide](best_practices/priorities.md) for what attributes to scope into the crawler,
-- the [PEPs guide](peps.md) if you're crawling Politically Exposed Persons and their Relatives and Close Associates.
+- the [PEPs guide](peps/index.md) if you're crawling Politically Exposed Persons and their Relatives and Close Associates.
 - the [merge checklist](best_practices/merge_checklist.md) we'll follow before merging a new crawler
 
 ## Checklist

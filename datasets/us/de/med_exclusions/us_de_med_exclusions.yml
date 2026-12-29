@@ -19,8 +19,10 @@ description: |
   to permanent terminations, and includes details on providers' reinstatement
   statuses when applicable.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Delaware Health and Social Services
   description: |
@@ -271,7 +273,7 @@ lookups:
         values: ["OKO000003"]
       - match: "RN757358/\nPN270730"
         values: ["RN757358", "PN270730"]
-      - match: "2\n54128(OH)"
+      - match: "254128(OH)"
         values: ["254128"]
       - match: "PROMIS#001400491\nMA049957"
         values:
@@ -293,3 +295,5 @@ lookups:
         values: ["AJ008885"]
       - match: "PN310619\n(PA)"
         values: ["PN310619"]
+      - match: "C2-0009261"
+        values: ["C2-0009261"]

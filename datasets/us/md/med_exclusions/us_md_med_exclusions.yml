@@ -5,7 +5,6 @@ coverage:
   start: "2024-10-15"
   schedule: "16 4 1,15 * *"
 load_statements: true
-ci_test: false  # Zyte is not available in CI
 summary: >
   Medical providers deemed ineligible to participate in Maryland's Medicaid program.
 description: |
@@ -17,8 +16,10 @@ description: |
   > license status through the
   > [Maryland State Board](https://health.maryland.gov/Pages/boards.ASPX).
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Maryland Department of Health
   description: >

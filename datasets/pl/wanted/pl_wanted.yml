@@ -91,6 +91,8 @@ lookups:
         values: [KZ, DE]
       - match: KAZACHSTAN UKRAINA
         values: [KZ, UA]
+      - match: KUBA HISZPANIA
+        values: [CU, ES]
       - match: LITWA MOŁDAWIA
         values: [LT, MD]
       - match: MOŁDAWIA RUMUNIA
@@ -151,3 +153,5 @@ lookups:
         values: [AZ, UA]
       - match: HISZPANIA ROSJA
         values: [ES, RU]
+      - match: KOSOWO FINLANDIA
+        values: [XK, FI]

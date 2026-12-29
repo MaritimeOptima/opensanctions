@@ -5,8 +5,24 @@
 Use `context` methods for HTTP operations, as they handle common tasks such as caching, using request sessions with sensible retry defaults, and checking the response status.
 
 ```python
-text = context.fetch_text(context.data_url, method="POST", headers=headers, data=body, cache_days=cache_days)
+text = context.fetch_text(
+    context.data_url, method="POST", headers=headers, data=body, cache_days=cache_days
+)
 ```
+
+## Credentials
+
+Read an API key, token or password issued to OpenSanctions from an environment variable named `OPENSANCTIONS_<NAME>`, and fail the crawl when it is unset. Such a crawler can't run in CI; see [`ci_test`](../metadata.md#continuous-integration).
+
+```python
+API_KEY = os.environ.get("OPENSANCTIONS_US_CONGRESS_API_KEY")
+
+
+def crawl(context: Context) -> None:
+    assert API_KEY is not None, "No $OPENSANCTIONS_US_CONGRESS_API_KEY key set."
+```
+
+A token the site ships to every visitor's browser, such as an API key embedded in its JavaScript, is not a secret. Put it in the crawler, with a comment saying where it comes from.
 
 ## Handling bot blocking
 
@@ -51,7 +67,7 @@ Use `zyte_api.fetch_html`, whose `html_source` defaults to `"browserHtml"`: it r
 
 ### The Zyte API
 
-The helpers in `zavod.extract.zyte_api` route requests through the [Zyte API](https://www.zyte.com/zyte-api/), which handles proxying, geolocation, and browser rendering. They require the `OPENSANCTIONS_ZYTE_API_KEY` environment variable, so crawlers that use them set `ci_test: false`. Most take an optional `geolocation` (e.g. `"US"`) and `cache_days`. For requests that need a POST body, custom headers, cookies, or browser actions, build a `ZyteAPIRequest` and call the lower-level `fetch`.
+The helpers in `zavod.extract.zyte_api` route requests through the [Zyte API](https://www.zyte.com/zyte-api/), which handles proxying, geolocation, and browser rendering. They require the `OPENSANCTIONS_ZYTE_API_KEY` environment variable, which is set in production and in the CI crawl of modified datasets. Most take an optional `geolocation` (e.g. `"US"`) and `cache_days`. For requests that need a POST body, custom headers, cookies, or browser actions, build a `ZyteAPIRequest` and call the lower-level `fetch`.
 
 ::: zavod.extract.zyte_api.fetch_text
     options:

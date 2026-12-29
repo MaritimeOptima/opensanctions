@@ -14,6 +14,9 @@ description: |
   cases, see the linked FINRA BrokerCheck records.
 tags:
   - sector.financial
+  - list.debarment
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Financial Industry Regulatory Authority
   acronym: FINRA

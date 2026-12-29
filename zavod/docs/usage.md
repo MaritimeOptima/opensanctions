@@ -22,6 +22,9 @@ $ zavod publish datasets/_global/icij_offshoreleaks/icij_offshoreleaks.yml
 
 # Combine crawl, export and publish in one command:
 $ zavod run datasets/_global/icij_offshoreleaks/icij_offshoreleaks.yml
+
+# Lint a crawler with the same ruff, mypy and pre-commit checks CI runs:
+$ contrib/lint_dataset.sh datasets/_global/icij_offshoreleaks/icij_offshoreleaks.yml
 ```
 
 When you are developing a crawler, it can be handy to rerun the crawler a number
@@ -34,9 +37,7 @@ First run the crawler with `--keep-data` to reuse cached source data:
 $ zavod crawl --keep-data ...
 ```
 
-Then run the exporter. It rebuilds the intermediate store by default, so the
-latest statements are included in the output (pass `--keep-store` to skip the
-rebuild):
+Then run the exporter, which reads the statements of the latest local crawl:
 
 ```bash
 $ zavod export ...

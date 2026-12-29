@@ -11,16 +11,30 @@ from nomenklatura.wikidata.client import WikidataClient
 from nomenklatura.wikidata.write import serialize
 
 from zavod.archive import dataset_state_path
-from zavod.cli import cli, DatasetInPath, _load_datasets, log
+from zavod.cli import cli, DatasetInPath, _load_datasets, _load_query, log
 from zavod.integration import get_resolver
 from zavod.integration.dedupe import blocking_xref, merge_entities, explode_cluster
 from zavod.runtime.manifest import Manifest
 from zavod.store import get_store
 
+refresh_option = click.option(
+    "-r",
+    "--refresh",
+    is_flag=True,
+    default=False,
+    help="Re-pin the latest dataset versions instead of reusing the scope's manifest",
+)
 
-@cli.command("xref", help="Generate dedupe candidates from the given dataset")
-@click.argument("dataset_paths", type=DatasetInPath, nargs=-1)
-@click.option("-r", "--rebuild-store", is_flag=True, default=False)
+
+@cli.command(
+    "xref",
+    help=(
+        "Generate dedupe candidates from the datasets selected by QUERY. "
+        "See https://followthemoney.tech/docs/metadata/#dataset-query-dsl."
+    ),
+)
+@click.argument("query", type=str)
+@refresh_option
 @click.option("-l", "--limit", type=int, default=10000)
 @click.option("-f", "--focus", type=str, multiple=True)
 @click.option("-s", "--schema", type=str, default=None)
@@ -28,8 +42,8 @@ from zavod.store import get_store
 @click.option("-t", "--threshold", type=float, default=None)
 @click.option("-d", "--discount-internal", "discount_internal", type=float, default=1.0)
 def xref(
-    dataset_paths: list[Path],
-    rebuild_store: bool,
+    query: str,
+    refresh: bool,
     limit: int,
     threshold: float | None,
     algorithm: str,
@@ -37,13 +51,12 @@ def xref(
     schema: str | None = None,
     discount_internal: float = 1.0,
 ) -> None:
-    dataset = _load_datasets(dataset_paths)
+    dataset = _load_query(query)
     with make_session() as session:
         resolver = get_resolver(session)
         resolver.load_into_memory()
-        manifest = Manifest.get_transient(dataset, refresh_leaf_versions=rebuild_store)
+        manifest = Manifest.get_transient(dataset, refresh_leaf_versions=refresh)
         store = get_store(manifest, resolver)
-        store.sync(clear=rebuild_store)
         blocking_xref(
             resolver,
             session,
@@ -70,17 +83,22 @@ def xref_prune() -> None:
         sys.exit(1)
 
 
-@cli.command("dedupe", help="Interactively decide xref candidates")
-@click.argument("dataset_paths", type=DatasetInPath, nargs=-1)
-@click.option("-r", "--rebuild-store", is_flag=True, default=False)
-def dedupe(dataset_paths: list[Path], rebuild_store: bool = False) -> None:
-    dataset = _load_datasets(dataset_paths)
+@cli.command(
+    "dedupe",
+    help=(
+        "Interactively decide xref candidates in the datasets selected by QUERY. "
+        "See https://followthemoney.tech/docs/metadata/#dataset-query-dsl."
+    ),
+)
+@click.argument("query", type=str)
+@refresh_option
+def dedupe(query: str, refresh: bool = False) -> None:
+    dataset = _load_query(query)
     with make_session() as session:
         resolver = get_resolver(session)
         resolver.load_into_memory()
-        manifest = Manifest.get_transient(dataset, refresh_leaf_versions=rebuild_store)
+        manifest = Manifest.get_transient(dataset, refresh_leaf_versions=refresh)
         store = get_store(manifest, resolver)
-        store.sync(clear=rebuild_store)
         dedupe_ui(
             resolver, session, store, url_base="https://opensanctions.org/entities/%s/"
         )
@@ -91,7 +109,7 @@ def dedupe(dataset_paths: list[Path], rebuild_store: bool = False) -> None:
     help="Match dataset persons against Wikidata in a review UI",
 )
 @click.argument("dataset_paths", type=DatasetInPath, nargs=-1)
-@click.option("-r", "--rebuild-store", is_flag=True, default=False)
+@refresh_option
 @click.option("--aliases/--no-aliases", default=True)
 @click.option("-a", "--algorithm", type=str, default=DedupeAlgorithm.NAME)
 @click.option(
@@ -103,7 +121,7 @@ def dedupe(dataset_paths: list[Path], rebuild_store: bool = False) -> None:
 )
 def wikidata_reconcile(
     dataset_paths: list[Path],
-    rebuild_store: bool = False,
+    refresh: bool = False,
     aliases: bool = True,
     algorithm: str = DedupeAlgorithm.NAME,
     output: Path | None = None,
@@ -128,9 +146,8 @@ def wikidata_reconcile(
     session = make_session()
     resolver = get_resolver(session)
     resolver.load_into_memory()
-    manifest = Manifest.get_transient(dataset, refresh_leaf_versions=rebuild_store)
+    manifest = Manifest.get_transient(dataset, refresh_leaf_versions=refresh)
     store = get_store(manifest, resolver)
-    store.sync(clear=rebuild_store)
 
     # Cite the dataset itself when an entity carries no sourceUrl/retrieved date.
     retrieved: str | None = None
@@ -194,23 +211,23 @@ def merge(entity_ids: list[str], force: bool = False) -> None:
         sys.exit(1)
 
 
-@cli.command("dedupe-edges", help="Merge edge entities that are effectively duplicates")
-@click.argument("dataset_paths", type=DatasetInPath, nargs=-1)
-@click.option("-r", "--rebuild-store", is_flag=True, default=False)
-def dedupe_edges(dataset_paths: list[Path], rebuild_store: bool = False) -> None:
+@cli.command(
+    "dedupe-edges",
+    help="Merge edge entities that are effectively duplicates in the datasets selected by QUERY",
+)
+@click.argument("query", type=str)
+@refresh_option
+def dedupe_edges(query: str, refresh: bool = False) -> None:
     from zavod.integration import edges
 
-    dataset = _load_datasets(dataset_paths)
+    dataset = _load_query(query)
     try:
         with make_session() as session:
             resolver = get_resolver(session)
             resolver.load_into_memory()
-            manifest = Manifest.get_transient(
-                dataset, refresh_leaf_versions=rebuild_store
-            )
+            manifest = Manifest.get_transient(dataset, refresh_leaf_versions=refresh)
             store = get_store(manifest, resolver)
-            store.sync(clear=rebuild_store)
             edges.dedupe_edges(resolver, session, store.view(dataset, external=True))
     except Exception:
-        log.exception(f"Failed to dedupe edge entities: {dataset_paths!r}")
+        log.exception(f"Failed to dedupe edge entities: {query!r}")
         sys.exit(1)

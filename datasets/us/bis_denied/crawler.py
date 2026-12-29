@@ -1,8 +1,15 @@
 import csv
+import re
 
-import openpyxl
-import xlrd
-from rigour.mime.types import XLS
+from pydantic import BaseModel
+from rigour.mime.types import CSV
+from zavod.extract.llm import run_typed_text_prompt
+from zavod.stateful.review import (
+    Review,
+    TextSourceValue,
+    assert_all_accepted,
+    review_extraction,
+)
 
 from zavod import Context
 from zavod import helpers as h
@@ -10,27 +17,63 @@ from zavod import helpers as h
 # Program key reused from 'us_trade_csl' for consistency
 # Refers to the same BIS Denied Persons List program
 PROGRAM_KEY = "US-BIS-DPL"
+REGEX_FR_CITATION = re.compile(r"(\d+)\s*F\.?\s?R\.?\s*(\d+)")
+LLM_MODEL = "openai:gpt-6.1-terra"
+PROMPT = """
+Extract the name, the address and any other information from this entry. Copy each
+part verbatim: do not change, correct, reorder or drop any characters inside a part.
+The name can contain commas, e.g. `ACME TRADING, INC.` or `JOHN DOE, JR.`.
+Inmate and register numbers are other information, not part of the name or the address.
+"""
 
 
-def split_name_address(name_and_address: str) -> tuple[str, str | None]:
-    """Returns (name, address), splitting on the first comma. Address is None if absent."""
-    # Split only on the first comma
+class NameAddress(BaseModel):
+    name: str
+    address: str | None = None
+    other_information: str | None = None
+
+
+def split_first_comma(name_and_address: str) -> tuple[str, str | None]:
     parts = name_and_address.split(",", 1)
     name = parts[0].strip()
     address = parts[1].strip() if len(parts) > 1 else None
     return name, address
 
 
+def review_name_address(context: Context, name_and_address: str) -> Review[NameAddress]:
+    source_value = TextSourceValue(
+        key_parts=name_and_address, label="Name and address", text=name_and_address
+    )
+    extraction = run_typed_text_prompt(
+        context, PROMPT, source_value.value_string, NameAddress, model=LLM_MODEL
+    )
+    return review_extraction(
+        context,
+        source_value=source_value,
+        original_extraction=extraction,
+        origin=LLM_MODEL,
+        crawler_version=2,
+        default_accepted=True,
+    )
+
+
 def parse_row(context: Context, row: dict[str, str | None]) -> None:
+    checksum = h.record_hash(row)
     entity = context.make("LegalEntity")
     name_and_address = row.pop("name_and_address")
-    name, address = split_name_address(name_and_address)
+    assert name_and_address is not None
+    review = review_name_address(context, name_and_address)
+    if not review.accepted:
+        return
 
-    entity.id = context.make_id(name, address)
-    entity.add("name", name)
+    entity.id = context.make_id(name_and_address)
+    legacy_id = context.make_id(*split_first_comma(name_and_address))
+    context.rekey(legacy_id, entity.id)
+    entity.add("name", review.extracted_data.name, origin=review.origin)
     entity.add("notes", row.pop("type_of_denial"))
-    address = h.make_address(context, full=address)
-    h.copy_address(entity, address)
+    entity.add("notes", review.extracted_data.other_information, origin=review.origin)
+    address_entity = h.make_address(context, full=review.extracted_data.address)
+    h.copy_address(entity, address_entity)
 
     citation = row.pop("appropriate_federal_register_citations")
     # We don't link it to the website here, since it's included in the us_trade_csl
@@ -39,6 +82,17 @@ def parse_row(context: Context, row: dict[str, str | None]) -> None:
     sanction.add("program", citation)
     h.apply_date(sanction, "startDate", row.pop("effective_date"))
     h.apply_date(sanction, "endDate", row.pop("expiration_date"))
+
+    # The source has no record IDs. A party can have several rows under one order,
+    # so the key needs the full name and address field; rows sharing a key would
+    # alternate their checksums and look amended on every run. Renewals append FR
+    # citations, so the first one names the original order.
+    key = name_and_address
+    first_citation = REGEX_FR_CITATION.search(citation or "")
+    if first_citation is not None:
+        volume, page = first_citation.groups()
+        key = f"{name_and_address} {volume} FR {page}"
+    h.finalize_sanction(context, sanction, key=key, checksum=checksum)
 
     if h.is_active(sanction):
         entity.add("topics", "sanction")
@@ -51,45 +105,35 @@ def parse_row(context: Context, row: dict[str, str | None]) -> None:
 
 def crawl(context: Context) -> None:
     doc = context.fetch_html(context.data_url, cache_days=1)
-    urls = doc.xpath(".//a[contains(normalize-space(.), 'Export as CSV')]/@href")
+    urls = h.xpath_strings(
+        doc, ".//a[contains(normalize-space(.), 'Export as CSV')]/@href"
+    )
     assert len(urls) == 1, "Expected exactly one URL"
     url = urls[0]
     path = context.fetch_resource("source.whoknows", url)
 
-    rows = None
-    if ".xls" in url:
-        context.log.info("Reading as XLS", url=url)
-        wb = xlrd.open_workbook(path)
-        assert wb.sheet_names() == ["dpl", "Sheet2", "Sheet3"]
-        path = path.rename(path.with_suffix(".xls"))
-        context.export_resource(path, XLS, title=context.SOURCE_TITLE)
-        rows = h.parse_xls_sheet(context, wb["dpl"])
-    elif ".xlsx" in url:
-        context.log.info("Reading as XLSX", url=url)
-        workbook: openpyxl.Workbook = openpyxl.load_workbook(path, read_only=True)
-        assert set(workbook.sheetnames) == ["dpl", "Sheet2", "Sheet3"]
-        path = path.rename(path.with_suffix(".xlsx"))
-        rows = h.parse_xlsx_sheet(path, context.get_lookup("columns"))
-    elif ".csv" in url:
-        context.log.info("Reading as CSV", url=url)
-        path = path.rename(path.with_suffix(".csv"))
-        with open(path, encoding="utf-8-sig") as infh:
-            reader = csv.DictReader(infh)
-            fieldnames = reader.fieldnames
-        norm_fieldnames = []
-        for field in fieldnames:
-            field = field.lower().replace(" ", "_")
-            field = context.lookup_value("columns", field, field)
-            norm_fieldnames.append(field)
-        with open(path, encoding="utf-8-sig") as infh:
-            reader = csv.DictReader(infh, fieldnames=norm_fieldnames)
-            next(reader)  # Skip header row
-            rows = list(reader)
-    else:
+    if ".csv" not in url:
         raise Exception(f"No known extension for {path}")
+    path = path.rename(path.with_suffix(".csv"))
+    with open(path, encoding="utf-8-sig") as infh:
+        reader = csv.DictReader(infh)
+        fieldnames = reader.fieldnames
+    assert fieldnames is not None
+    norm_fieldnames: list[str] = []
+    for field in fieldnames:
+        field = field.lower().replace(" ", "_")
+        norm_field = context.lookup_value("columns", field, field)
+        assert norm_field is not None
+        norm_fieldnames.append(norm_field)
+    with open(path, encoding="utf-8-sig") as infh:
+        reader = csv.DictReader(infh, fieldnames=norm_fieldnames)
+        next(reader)  # Skip header row
+        rows = list(reader)
 
-    context.export_resource(path, XLS, title=context.SOURCE_TITLE)
+    context.export_resource(path, CSV, title=context.SOURCE_TITLE)
 
     for row in rows:
         row = {(k.lower()): v for k, v in row.items()}
         parse_row(context, row)
+
+    assert_all_accepted(context, raise_on_unaccepted=False)

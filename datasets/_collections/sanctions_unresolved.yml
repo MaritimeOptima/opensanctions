@@ -5,7 +5,11 @@ coverage:
   start: "2023-12-04"
   frequency: monthly
 deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - sanctions_unresolved.yml
   memory: "1500Mi"
+  memory_limit: "3500Mi"
 exports:
   - statistics.json
   - entities.ftm.json
@@ -14,7 +18,7 @@ resolve: false
 summary: >
   Includes all entities from the sanctions collection without any de-duplication
 description: |
-  A version of [the sanctions dataset](/datasets/sanctions/) where no 
+  A version of [the sanctions dataset](/datasets/sanctions/) where no
   de-duplication has been applied.
 
 children:

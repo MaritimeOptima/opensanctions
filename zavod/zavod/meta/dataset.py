@@ -23,6 +23,7 @@ from zavod.meta.http import HTTP
 from zavod.meta.model import DataModel, ZavodDatasetModel
 from zavod.meta.names import NamesSpec
 from zavod.meta.numbers import NumbersSpec
+from zavod.meta.tags import derive_tags
 from zavod.meta.validators import ValidatorsSpec
 
 if TYPE_CHECKING:
@@ -56,6 +57,7 @@ class Dataset(FollowTheMoneyDataset):
     def __init__(self, data: dict[str, Any]):
         super().__init__(data)
         self.model: ZavodDatasetModel = ZavodDatasetModel.model_validate(data)
+        self.model.tags = derive_tags(self)
         self.prefix = self.model.prefix
 
         # This will make disabled crawlers visible in the metadata:
@@ -123,6 +125,16 @@ class Dataset(FollowTheMoneyDataset):
     def lookups(self) -> dict[str, Lookup]:
         config = self._data.get("lookups", {})
         return get_lookups(config, debug=settings.DEBUG)
+
+    @property
+    def is_external(self) -> bool:
+        """Whether this dataset is an enrichment source (`type: external`).
+
+        External datasets are only partially imported, where their records link
+        to entities from other datasets, so their published summaries describe
+        that outcome rather than the source itself.
+        """
+        return self._type == "external"
 
     @property
     def url(self) -> str | None:

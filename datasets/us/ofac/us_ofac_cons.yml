@@ -6,42 +6,51 @@ coverage:
   start: "2015-12-05"
   schedule: "0 */2 * * *"
 deploy:
+  # Other datasets share this directory and its subdirectories: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - us_ofac_cons.yml
+    - ofac_advanced.py
   memory: 1300Mi
   memory_limit: "2Gi"
   cpu: "200m"
 load_statements: true
-summary: >
-  OFAC is providing all of its non-SDN sanctions lists in a consolidated set
-  of data called "the Consolidated Sanctions List".
+summary: >-
+  US sanctions lists kept separate from the SDN List, including sectoral sanctions
 description: |
-  In order to make it easier to comply with OFAC's sanctions regulations, OFAC is
-  offering all of its non-SDN sanctions lists in a consolidated set of data
-  files called "the Consolidated Sanctions List".
+  The sanctions lists that OFAC maintains in addition to its list of Specially
+  Designated Nationals and Blocked Persons (the SDN List), published as one consolidated
+  set of data. They include:
 
-  In the future, if OFAC creates a new non-SDN style list, the office will add
-  the new data associated with that list to these consolidated data files if
-  appropriate. While the consolidated sanctions list data files are not part of OFAC's
-  list of Specially Designated Nationals and Blocked Persons "the SDN List," the records
-  in these consolidated files may also appear on the SDN List.
+  * Sectoral Sanctions Identifications (SSI) List
+  * Non-SDN Palestinian Legislative Council (NS-PLC) List
+  * Non-SDN Chinese Military-Industrial Complex Companies (NS-CMIC) List
+  * Non-SDN Menu-Based Sanctions (NS-MBS) List
+  * List of foreign financial institutions subject to correspondent account or
+    payable-through account sanctions (CAPTA)
+
+  The restrictions that apply to a listed party depend on the list and the sanctions
+  program it is named under. A party on one of these lists may also appear on the
+  [SDN List](/datasets/us_ofac_sdn/).
 publisher:
   name: Office of Foreign Assets Control
   acronym: OFAC
   description: >
-    OFAC is a divison of the United States Department of the Treasury that administers
+    OFAC is a division of the United States Department of the Treasury that administers
     and enforces economic and trade sanctions based on US foreign policy and national
     security goals against targeted foreign countries and regimes, terrorists,
     international narcotics traffickers, those engaged in activities related to the
     proliferation of weapons of mass destruction, and other threats to the national
-    security, foreign policy or economy of the United​ States.
+    security, foreign policy or economy of the United States.
   country: us
-  url: https://www.treasury.gov/
+  url: https://ofac.treasury.gov/
   official: true
 tags:
   - list.sanction
-  - juris.us
-  - issuer.west
+  - publisher.mnfu
   - sector.maritime
-url: https://www.treasury.gov/resource-center/sanctions/Pages/default.aspx
+  - sector.energy
+  - sector.securities
+url: https://sanctionslist.ofac.treas.gov/Home/ConsolidatedList
 data:
   url: https://www.treasury.gov/ofac/downloads/sanctions/1.0/cons_advanced.xml
   format: XML
@@ -122,6 +131,10 @@ lookups:
         value: US-BURMA
       - match: ILLICIT-DRUGS-EO14059
         value: US-NARCO
+      - match: PAIPA
+        # Protecting American Intellectual Property Act designations, which OFAC
+        # administers as part of its Cyber-Related Sanctions program.
+        value: US-CYB
       - match: "561-Related"
         # Foreign financial institutions restricted under the Iranian Financial
         # Sanctions Regulations, 31 CFR 561.

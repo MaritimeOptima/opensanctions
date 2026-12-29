@@ -10,16 +10,16 @@ Clean, correctly categorised names are important to maximise recall (finding all
 
 While we've done this using simple, explainable logic for the most part, this leaves some noise or incorrectly-categorised names for a number of sources.
 
-When a source attaches a fixed, predictable set of honorific titles to names (`Hon.`, `Dr.`, `, MP`), strip them deterministically rather than through review. See [stripping name prefixes and suffixes](../best_practices/name_titles.md).
-
-In most cases, the end goal is to use the [zavod.helpers.apply_reviewed_name_string][] or [zavod.helpers.apply_reviewed_names][] to
+The [zavod.helpers.apply_reviewed_name_string][] and [zavod.helpers.apply_reviewed_names][] helpers
 
 - determine whether names need cleaning
 - carry out some heuristic or llm-based cleaning
 - create a [Data Review](../data_reviews.md)
 - apply the cleaned or original names, depending on cleaning needs and review acceptance.
 
-New crawlers can use the most appropriate of the `apply_reviewed_...` helpers straight away.
+A new crawler uses them when its source's names show the kind of pollution described in [What's a dirty name?](#whats-a-dirty-name), as sanctions lists often do. Clean names there are what makes the data usable for screening transactions.
+
+Honorific titles attached to names (`Hon.`, `Dr.`, `, MP`) are handled separately, without review: see [stripping name prefixes and suffixes](../best_practices/name_titles.md).
 
 Existing crawlers which already do some splitting/cleaning can be [migrated to these helpers](#migrating-to-the-name-cleaning-helpers).
 
@@ -40,7 +40,9 @@ Includes names like `THE NATIONAL BANK PLC (FORMERLY AL RAFAH MICROFINANCE BANK)
 `crawler.py` replace `entity.add` with
 
 ```python
-h.apply_reviewed_name_string(context, entity, string=legal_name, llm_cleaning=True, lang="rus")
+h.apply_reviewed_name_string(
+    context, entity, string=legal_name, llm_cleaning=True, lang="rus"
+)
 ```
 
 `iso9362.yml` add
@@ -326,74 +328,6 @@ LLMs can do a lot of the categorisation and cleaning for us. We pair this with [
 
 ## Prompt engineering
 
-!!! note
+The name-cleaning prompt is stored in `zavod/extract/names/single_entity_program.json`. It was optimised with the GEPA optimiser in [DSPy](https://dspy.ai/), using a set of labelled examples.
 
-    This is not part of normal crawler development. This is carried out by the platform team from time to time as necessary improvements are identified.
-
-We use [DSPy](https://dspy.ai/) to write, optimise, and evaluate the prompt. The process is
-
-1. Ensure we have good example data in `zavod/extract/names/dspy/single_entity_examples.yml`
-2. Run `zavod-tune optimise` to find the ideal prompt for the data
-3. Run `zavod-tune compare`
-    - This shows us how well the prompt works on the validation set
-    - It also shows us how well it works directly, compared with via the DSPy client.
-
-We use the prompt directly, rather than via DSPy, to avoid introducing DSPy as a production ETL dependency with significant additional dependencies. There is also a bug in leveldb which interacts with something in DSPy, which is a bit scary to have to dance around in production code.
-
-
-### Optimising the prompt
-
-The [GEPA optimiser in DSPy](https://dspy.ai/tutorials/gepa_facilitysupportanalyzer/) is used to develop an optimal prompt based on the example data and our feedback function `zavod.extract.names.dspy.optimise.metric_with_feedback`
-
-Run it using
-
-```
-zavod-tune optimise
-```
-
-add `--level light` to use a subset of the data to experiment a bit more cheaply and quickly.
-
-Be careful not to try to make the feedback function too fancy.
-
-Big improvements have been made by just looking at the prompt, and identifying when the examples result in ambiguous or incorrect instructions in the prompt. First check that there aren't mistakes in the example data, and that there are enough examples of a scenario such that the randomly selected train, test, and validation sets have examples of a scenario to let GEPA develop instructions for all similar but different cases.
-
-Examples take the form
-
-```yaml
-- string: "Ch'oe Ch'o'l-min (a.k.a Choe Chol Min) (DPRK individual)"
-  full_name: [Ch'oe Ch'o'l-min]
-  alias: [Choe Chol Min]
-- string: "Cho Yan Nathan; a.k.a Nathan Man Man"
-  full_name: [Cho Yan Nathan]
-  alias: [Nathan Man Man]
-```
-
-String represents the input string. The fields to extract are defined in `zavod.extract.names.dspy.clean.CleanNamesSignature`
-
-The "optimised program" in DSPy speak is saved to `zavod/extract/names/dspy/single_entity_program.json`. This contains the prompt and some metadata.
-
-
-#### Evaluate the prompt
-
-Evaluate the optimised prompt by running
-
-```
-zavod-tune compare validation_results.json
-```
-
-Some progress information and overall statistics are printed, and details for each example are output to the provided JSON path.
-
-```
-...
-DSPy score: 43.660000000000004 out of 47 (92.8936170212766%)
-Direct GPT score: 39.284 out of 47 (83.58297872340425%)
-Agreement: 35.0 out of 47 (74.46808510638297%)
-```
-
-We probably want to be careful not to let the Direct GPT score go below 80.
-
-The scores aren't precisely a percentage, but 0 is given if none of the names are correct, 1 is given if all the names are correct, and partial correctness results in a score in between.
-
-Agreement is when the same example results in precisely the same results via DSPy and directly.
-
-Ideally add these lines to your commit message when you update the prompt.
+The tooling and the examples (`single_entity_examples.yml`) are no longer maintained in the repository. They can be restored from git history at any point: `git checkout 6fce8f25340c705fdb9df043745a41472beaaf1f -- contrib/tune`. See the [README at that commit](https://github.com/opensanctions/opensanctions/blob/6fce8f25340c705fdb9df043745a41472beaaf1f/contrib/tune/README.md) for how to run it.

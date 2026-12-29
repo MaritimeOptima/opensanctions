@@ -10,7 +10,6 @@ coverage:
   # https://www.maine.gov/dhhs/oms/providers/provider-bulletins/health-pas-online-portal-down-time-update-november-2025-2025-11-20
   schedule: "17 15 * * 3"
 load_statements: true
-ci_test: false  # Zyte is not available in CI
 summary: >
   List of providers excluded from Maine's Medicaid program.
 description: |
@@ -19,8 +18,10 @@ description: |
   last 30 days. In such cases, MaineCare Services recommends conducting a name search using their
   [portal](https://mainecare.maine.gov/mhpviewer.aspx?FID=MEEX).
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Maine Department of Health and Human Services
   description: |
@@ -36,9 +37,12 @@ publisher:
   country: "us"
 url: "https://mainecare.maine.gov/mhpviewer.aspx?FID=MEEX"
 data:
-  url: https://mainecare.maine.gov/PrvExclRpt/Forms/AllItems.aspx
+  url: https://mainecare.maine.gov/SPDocumentLibrary/DocumentLibrary/Monthly%20Provider%20Exclusion%20Report
   format: XLSX
   lang: eng
+
+dates:
+  formats: ["%m/%d/%Y"]
 
 lookups:
   type.string:

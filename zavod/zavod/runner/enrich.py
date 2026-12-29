@@ -1,14 +1,14 @@
 from followthemoney import registry
 from followthemoney.helpers import check_person_cutoff
-from nomenklatura.judgement import Judgement
 from nomenklatura.enrich import Enricher, EnrichmentException, make_enricher
+from nomenklatura.judgement import Judgement
 
-from zavod.meta import Dataset, get_catalog, get_multi_dataset
-from zavod.entity import Entity
 from zavod.context import Context
+from zavod.entity import Entity
+from zavod.meta import Dataset, get_catalog, get_multi_dataset
 from zavod.runner.util import check_publishability, is_analyzer_stub, should_promote
 from zavod.runtime.manifest import Manifest
-from zavod.store import get_store, View
+from zavod.store import View, get_store
 
 
 def save_match(
@@ -52,11 +52,10 @@ def save_match(
 def enrich(context: Context) -> None:
     scope = get_multi_dataset(get_catalog(), context.dataset.inputs)
     context.log.info(f"Enriching {scope.name} ({[d.name for d in scope.datasets]})")
-    store = get_store(Manifest.get_transient(scope), context.resolver)
     # Commit the resolver's load-time read so no transaction is held open across
-    # the (potentially long) store sync below; the resolver is in-memory after.
+    # the (potentially long) store build below; the resolver is in-memory after.
     context.flush()
-    store.sync()
+    store = get_store(Manifest.get_transient(scope), context.resolver)
     view = store.view(scope, external=True)
     enricher = make_enricher(
         context.dataset,
@@ -77,7 +76,7 @@ def enrich(context: Context) -> None:
                 for match in enricher.match_wrapped(entity):
                     save_match(context, enricher, entity, match, view)
             except EnrichmentException as exc:
-                context.log.error(f"Enrichment error {entity!r}: {str(exc)}")
+                context.log.error(f"Enrichment error {entity!r}: {exc!s}")
         context.log.info("Enrichment process complete.")
     finally:
         enricher.close()

@@ -13,7 +13,7 @@ deploy:
   # We only update the data manually ever 90 days, so weekly is enough.
   schedule: "@weekly"
 manual_check:
-  last_checked: "2026-09-01"
+  last_checked: "2026-12-01"
   interval: 90
   message: Go to the data URL, click the "Export JSON" button at the top right. Put the JSON in the dataset folder as source.json.
 load_statements: true
@@ -36,6 +36,9 @@ description: |
   Note that the technical implementation of the publisher's website currently makes it
   impossible to update the data in a fully automated way. For this reason, the data is
   only updated roughly every 90 days.
+tags:
+  - list.sanction
+  - risk.terror
 publisher:
   name: National Counter Terrorism Authority
   acronym: NACTA

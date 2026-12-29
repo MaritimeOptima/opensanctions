@@ -1,43 +1,43 @@
+import os
+import tempfile
 from collections import defaultdict
+from collections.abc import Generator, Iterable
+from dataclasses import dataclass
 from datetime import date, datetime
 from functools import reduce
-import os
 from pathlib import Path
-import tempfile
-from collections.abc import Generator, Iterable
 from zipfile import ZipFile
-from dataclasses import dataclass
 
 import numpy as np
 import pandas
+from egrul_xml import parse_xml
+from google.cloud.storage import Client  # type: ignore
+from parse_context import ParseContext
 from pyspark import StorageLevel
 from pyspark.sql import Column, SparkSession, Window
 from pyspark.sql.dataframe import DataFrame
 from pyspark.sql.functions import (
     array_distinct,
     array_sort,
+    coalesce,
+    col,
     collect_list,
     concat,
     concat_ws,
     date_sub,
+    explode,
+    explode_outer,
     lit,
-    max as spark_max,
-    min as spark_min,
     row_number,
     transform,
     when,
-    col,
-    coalesce,
-    explode_outer,
-    explode,
 )
-from google.cloud.storage import Client  # type: ignore
-
-from egrul_xml import parse_xml
-from parse_context import ParseContext
+from pyspark.sql.functions import max as spark_max
+from pyspark.sql.functions import min as spark_min
+from pyspark.sql.types import DateType, StructField, StructType
 from schema import company_record_schema
-from zavod import Context, settings
-from zavod import Dataset
+
+from zavod import Context, Dataset, settings
 from zavod.runtime.manifest import Manifest
 
 LOCAL_BUCKET_CACHE_DIR = Path(
@@ -59,6 +59,7 @@ class BlobURL:
     """A wrapper around blob URLs that can be pickled for Spark workers."""
 
     url: str
+    size: int
 
     def _split_url(self) -> tuple[str, str]:
         """Split the URL into bucket name and blob name."""
@@ -83,11 +84,12 @@ class BlobURL:
 
 
 def merge_duplicate_company_records(df: DataFrame) -> DataFrame:
-    """Deduplicate companies that have the same ID in the given DataFrame."""
+    """Deduplicate companies that have the same ID within one archive date."""
 
-    dupe_ids = df.groupBy("id").count().where(col("count") > 1).drop("count")
-    dupes = df.join(dupe_ids, on="id", how="inner")
-    non_dupes = df.join(dupe_ids, on="id", how="left_anti")
+    keys = ["id", "archive_date"]
+    dupe_ids = df.groupBy(*keys).count().where(col("count") > 1).drop("count")
+    dupes = df.join(dupe_ids, on=keys, how="inner")
+    non_dupes = df.join(dupe_ids, on=keys, how="left_anti")
 
     def _merge_companies(pdf: pandas.DataFrame) -> pandas.DataFrame:
         # TODO(Leon Handreke): Implement a more sophisticated merge strategy. For now, all of them
@@ -99,9 +101,11 @@ def merge_duplicate_company_records(df: DataFrame) -> DataFrame:
         ]
         return newest[:1]
 
-    deduped = dupes.groupBy("id").applyInPandas(_merge_companies, company_record_schema)
+    deduped = dupes.groupBy(*keys).applyInPandas(
+        _merge_companies, dated_company_record_schema
+    )
     # We do this fancy union stuff to avoid running expensive python on the non-dupes
-    return non_dupes.union(deduped)
+    return non_dupes.unionByName(deduped)
 
 
 def get_local_archive_path(blob_url: BlobURL) -> Path:
@@ -118,7 +122,7 @@ def crawl_archive(blob_url: BlobURL) -> Generator[dict, None, None]:
     if not os.path.exists(local_archive_path):
         context.log.info(f"Downloading archive: {blob_url}")
         client = Client()
-        bucket = client.get_bucket(blob_url.bucket_name)
+        bucket = client.bucket(blob_url.bucket_name)
         blob = bucket.blob(blob_url.name)
         # mkdir -p the directory for the archive
         local_archive_path.parent.mkdir(parents=True, exist_ok=True)
@@ -153,6 +157,12 @@ def crawl_archive(blob_url: BlobURL) -> Generator[dict, None, None]:
 # partition without touching the rest.
 ARCHIVE_RECORDS_TABLE = "archive_records"
 
+# At about 4 MB of zip per core per second, 10 GB is a few minutes of work for a laptop:
+# long enough that the largest single zip (about a minute) doesn't leave cores idle for
+# much of the batch, short enough that an interrupted run loses little and the batch's
+# disk-persisted rows stay small.
+PARSE_BATCH_MIN_BYTES = 10 * 1024**3
+
 
 def partitioned_archive_dates(spark: SparkSession) -> set[date]:
     """Which archive dates have already been parsed into the records table."""
@@ -170,24 +180,54 @@ def write_archive_partitions(records: DataFrame) -> None:
     )
 
 
-def parse_archives_for_date(
-    spark: SparkSession,
-    archive_date: date,
-    archives: list[BlobURL],
-) -> None:
-    """Parse one archive date's zips into a partition of the records table."""
-    # TODO: Parallelizing on XML files (inside the zips) instead of just the zips
-    # would speed up dataframe building for days that only have few archives a lot.
-    blob_rdd = spark.sparkContext.parallelize(archives)
-    parsed_rows_rdd = blob_rdd.flatMap(crawl_archive)
+dated_company_record_schema = StructType(
+    company_record_schema.fields
+    + [StructField("archive_date", DateType(), nullable=False)]
+)
+
+
+def crawl_dated_archive(blob_url: BlobURL) -> Generator[dict, None, None]:
+    """Parse one archive, tagging each record with the archive date it came from."""
+    archive_date = get_archive_date_from_blob_url(blob_url)
+    for record in crawl_archive(blob_url):
+        yield {**record, "archive_date": archive_date}
+
+
+def batch_archive_dates(
+    archives_by_date: list[tuple[date, list[BlobURL]]], min_bytes: int
+) -> list[list[BlobURL]]:
+    """Group consecutive archive dates into batches of at least min_bytes of zips.
+
+    Most dates have a single zip, so parsing one date per job would leave all but one
+    core idle. A date is never split across batches, so each batch writes whole
+    partitions and an interrupted run resumes at a date boundary.
+    """
+    batches: list[list[BlobURL]] = []
+    batch: list[BlobURL] = []
+    for _, archives in archives_by_date:
+        batch.extend(archives)
+        if sum(a.size for a in batch) >= min_bytes:
+            batches.append(batch)
+            batch = []
+    if batch:
+        batches.append(batch)
+    return batches
+
+
+def parse_archives(spark: SparkSession, archives: list[BlobURL]) -> None:
+    """Parse zips from any number of archive dates into partitions of the records table."""
+    # One zip per task, largest first: zips range from empty to over 200 MB, and the
+    # batch finishes only when its slowest task does. Spark's default slicing would
+    # pack several large zips into the same task.
+    largest_first = sorted(archives, key=lambda a: a.size, reverse=True)
+    blob_rdd = spark.sparkContext.parallelize(largest_first, numSlices=len(archives))
+    parsed_rows_rdd = blob_rdd.flatMap(crawl_dated_archive)
     # Persist this expensive computation to avoid doing it multiple times during the following join
     # https://spark.apache.org/docs/latest/rdd-programming-guide.html#which-storage-level-to-choose
-    df = spark.createDataFrame(parsed_rows_rdd, schema=company_record_schema).persist(
-        StorageLevel.DISK_ONLY
-    )
-    df = merge_duplicate_company_records(df)
-
-    write_archive_partitions(df.withColumn("archive_date", lit(archive_date)))
+    df = spark.createDataFrame(
+        parsed_rows_rdd, schema=dated_company_record_schema
+    ).persist(StorageLevel.DISK_ONLY)
+    write_archive_partitions(merge_duplicate_company_records(df))
     df.unpersist()
 
 
@@ -600,7 +640,6 @@ def write_companies_df_to_csv(df: DataFrame, path_prefix: Path) -> None:
     ).select("directorship.*")
     # Keep directors around for later before we drop it from the directorships table
     directors_df = directorships_df.select("director.*")
-    #
     directorships_df = directorships_df.withColumn(
         "director_id", col("director.id")
     ).drop("director")
@@ -672,7 +711,7 @@ def get_archive_date_from_blob_url(blob_url: BlobURL) -> date:
 
     dirname = path_parts[-2]  # Get the directory name before the zip file
     # 01-01 has a _FULL suffix
-    dirname = dirname.rstrip("_FULL")
+    dirname = dirname.removesuffix("_FULL")
     return datetime.strptime(dirname, "%d.%m.%Y").date()
 
 
@@ -689,10 +728,10 @@ def aggregate_archives_by_date(
 def list_archives(bucket_name: str, prefix: str) -> list[BlobURL]:
     """List all archive blobs from Google Cloud Storage and convert to BlobURL objects."""
     client = Client()
-    bucket = client.get_bucket(bucket_name)
+    bucket = client.bucket(bucket_name)
 
     return [
-        BlobURL(f"gs://{bucket_name}/{blob.name}")
+        BlobURL(f"gs://{bucket_name}/{blob.name}", blob.size)
         for blob in bucket.list_blobs(prefix=prefix)
         if blob.name.endswith(".zip")
     ]
@@ -735,11 +774,13 @@ def crawl(context: Context) -> None:
     # Parsing is the only cached step, because an archive's contents never change. It runs
     # to completion first so the rest of the job is pure SQL over one table.
     already_parsed = partitioned_archive_dates(spark)
-    for archive_date, archives in archives_by_date:
-        if archive_date in already_parsed:
-            continue
-        context.log.info(f"Parsing {archive_date}")
-        parse_archives_for_date(spark, archive_date, archives)
+    unparsed = [(d, a) for d, a in archives_by_date if d not in already_parsed]
+    for batch in batch_archive_dates(unparsed, PARSE_BATCH_MIN_BYTES):
+        batch_dates = sorted({get_archive_date_from_blob_url(a) for a in batch})
+        context.log.info(
+            f"Parsing {len(batch)} archives from {batch_dates[0]} to {batch_dates[-1]}"
+        )
+        parse_archives(spark, batch)
 
     context.log.info("Collecting company and relationship appearances")
     company_appearances, relationship_appearances = build_appearance_tables(spark)

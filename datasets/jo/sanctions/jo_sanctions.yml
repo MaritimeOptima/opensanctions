@@ -25,14 +25,12 @@ publisher:
   official: true
 tags:
   - list.sanction
-  - juris.jo
 
 data:
   url: https://sanctions.amlu.gov.jo/EN/List/National1_List
   format: XLSX
   lang: ara
 
-ci_test: false # 403 from github actions but not Google Cloud
 
 assertions:
   min:

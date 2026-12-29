@@ -1,19 +1,25 @@
 from typing import Any
 
 from normality import collapse_spaces
-from openpyxl import load_workbook
+from python_calamine import CalamineWorkbook
 from rigour.mime.types import XLSX
 
-from zavod import Context, helpers as h
+from zavod import Context
+from zavod import helpers as h
 from zavod.extract import zyte_api
-
 
 DATE_SPLITS = [
     " arab ",
     " مد القرار",  # Decision extended
+    " مد الإدراج",  # Listing extended
     " إعادة النشر في",  # Republished in
     "المد في ",  # extended in
     "إعادة المد في",  # re-extend in
+    "مد الادراج",  # Listing extended
+    "اعادة الادراج",  # Re-listing
+    "اعاداة ادراج",  # Re-listing
+    "اعادة ال",  # Re-
+    "اعادة",  # re-
     "إعادة",  # re-
     "إعادة إدراج في",  # re-insert in
     "نشر",  # publish
@@ -44,6 +50,9 @@ def crawl_terrorist(context: Context, input_dict: dict[str, Any]) -> None:
     person = context.make("Person")
     person.id = context.make_id(name, case_number)
     person.add("name", name)
+    person.add("name", input_dict.pop("name_english"), lang="eng")
+    person.add("alias", input_dict.pop("name_english_alt_1"), lang="eng")
+    person.add("alias", input_dict.pop("name_english_alt_2"), lang="eng")
     person.add("alias", input_dict.pop("alias"))
     person.add("nationality", input_dict.pop("nationality"), lang="ara")
     person.add("country", "eg")
@@ -51,7 +60,7 @@ def crawl_terrorist(context: Context, input_dict: dict[str, Any]) -> None:
     person.add("idNumber", input_dict.pop("national_id"))
     person.add("topics", "sanction.counter")
 
-    sanction = h.make_sanction(context, person, case_number)
+    sanction = h.make_sanction(context, person, key=case_number)
     h.apply_dates(
         sanction, "listingDate", clean_date(input_dict.pop("date_of_publication"))
     )
@@ -78,11 +87,20 @@ def crawl_terrorist_entities(context: Context, input_dict: dict[str, Any]) -> No
     entity.id = context.make_id(name, case_number)
     entity.add("name", name)
     entity.add("country", "eg")
+    entity.add("country", input_dict.pop("country"), lang="ara")
     entity.add("topics", "sanction.counter")
+    # Both translated name columns are marked "unofficial translation" in the source.
+    # "(literal)" flags a literal English rendering of the Arabic name.
+    name_english = input_dict.pop("name_english")
+    if name_english is not None:
+        entity.add("alias", name_english.removesuffix(" (literal)"), lang="eng")
+    name_foreign = input_dict.pop("name_foreign")
+    if name_foreign is not None:
+        entity.add("alias", name_foreign.split(" / "))
 
     gazette_issue = input_dict.pop("issue_in_official_gazette")
     sanction = h.make_sanction(
-        context, entity, case_number + gazette_issue, program_key=PROGRAM_KEY
+        context, entity, key=case_number + gazette_issue, program_key=PROGRAM_KEY
     )
     sanction.add("description", f"Case number: {case_number}")
     sanction.add("description", f"Issue in official gazette: {gazette_issue}")
@@ -110,7 +128,7 @@ def crawl_legal_persons(context: Context, input_dict: dict[str, Any]) -> None:
     entity.add("topics", "sanction.counter")
 
     gazette_issue = input_dict.pop("issue_in_official_gazette")
-    sanction = h.make_sanction(context, entity, case_number + gazette_issue)
+    sanction = h.make_sanction(context, entity, key=case_number + gazette_issue)
     sanction.add("description", f"Case number: {case_number}")
     sanction.add("description", f"Issue in official gazette: {gazette_issue}")
     sanction.add("summary", input_dict.pop("updates"), lang="ara")
@@ -138,16 +156,18 @@ def crawl(context: Context) -> None:
     )
     context.export_resource(path, XLSX, title=context.SOURCE_TITLE)
 
-    wb = load_workbook(path, read_only=True)
+    workbook = CalamineWorkbook.from_path(path)
 
     for item in h.parse_xlsx_sheet(
-        context, wb["الإرهابيين"], header_lookup=context.get_lookup("columns")
+        context,
+        workbook.get_sheet_by_name("الإرهابيين"),
+        header_lookup=context.get_lookup("columns"),
     ):
         crawl_terrorist(context, item)
 
     for item in h.parse_xlsx_sheet(
         context,
-        wb["الكيانات الإرهابية"],
+        workbook.get_sheet_by_name("الكيانات الإرهابية"),
         skiprows=1,
         header_lookup=context.get_lookup("columns"),
     ):
@@ -155,10 +175,10 @@ def crawl(context: Context) -> None:
 
     for item in h.parse_xlsx_sheet(
         context,
-        wb["الشخصيات الاعتبارية"],
+        workbook.get_sheet_by_name("الشخصيات الاعتبارية"),
         skiprows=1,
         header_lookup=context.get_lookup("columns"),
     ):
         crawl_legal_persons(context, item)
 
-    assert len(wb.sheetnames) == 3, wb.sheetnames
+    assert len(workbook.sheet_names) == 3, workbook.sheet_names

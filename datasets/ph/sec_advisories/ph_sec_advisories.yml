@@ -16,6 +16,9 @@ description: |
   Note: It [appears as though](https://github.com/opensanctions/crawler-planning/issues/325)
   not all revocations and delinquencies are listed in an advisory.
   We are looking for a more comprehensive source.
+tags:
+  - list.watch
+  - risk.unlicensed
 publisher:
   name: Philippines Securities and Exchange Commission
   acronym: SEC
@@ -33,7 +36,6 @@ data:
   url: https://www.sec.gov.ph/investors-education-and-information/advisories/#gsc.tab=0
   format: HTML
   lang: eng
-ci_test: false
 
 assertions:
   min:
@@ -41,7 +43,7 @@ assertions:
       LegalEntity: 500
   max:
     schema_entities:
-      LegalEntity: 1000
+      LegalEntity: 1500
 
 dates:
   formats: ["%d %B %Y"]
@@ -228,6 +230,10 @@ lookups:
           - "SEC WARNING ON \u201cADVANCE FEE LOAN SCAMS\u00a0and MONEY MULING\u201d"
           - "UNREGISTERED CRYPTO PLATFORMS CONTINUE TO TARGET FILIPINOS — SEC TO ENFORCE SANCTIONS AGAINST VIOLATORS"
           - "ADVISORY ON PREVIOUSLY IMPOSED PENALTIES AGAINST CERTAIN FINANCING AND LENDING COMPANIES"
+          # The named company is the victim of identity misuse; the scammers are unnamed.
+          - "PUBLIC ADVISORY ON THE UNAUTHORIZED USE OF THE CORPORATE IDENTITY OF 4 EL CITY LENDING CORPORATION IN ADVANCE-FEE LOAN SCAM"
+          # The named company is the victim of impersonation.
+          - "L.O.G. LENDER AND COLLECTOR INC."
         ignore: true
       - match: UMETA CREDIT LENDING CORP. doing business under the name/s and style/s of More Pautang Lending, MetaPeso Lending, MoreJuan Lending and MetaCash Lending
         name:
@@ -482,3 +488,37 @@ lookups:
         name: "BMJ DATA PROCESSING SERVICES"
       - match: GAINEXPRESS
         name: "GAINEXPRESS"
+      # SOFI Financing Inc. is the victim of identity misuse by Peso Flow.
+      - match: "PUBLIC ADVISORY UNAUTHORIZED USE OF THE CORPORATE IDENTITY OF SOFI FINANCING INC. BY “PESO FLOW”"
+        name: "PESO FLOW"
+      - match: ADVISORY AGAINST STRYDER RESOURCES
+        name: "STRYDER RESOURCES"
+      # Tekwang Lending Corp. is the victim of identity misuse by Tekcash.
+      - match: "PUBLIC ADVISORY UNAUTHORIZED USE OF THE OLP NAME AND CORPORATE IDENTITY OF TEKWANG LENDING CORP. BY “TEKCASH” (https://tekcash.app/)"
+        name: "TEKCASH"
+      - match: "SEC ADVISORY CARZIQO/CORZIQO TECHNOLOGIES LTD. /CARZIQO CAR RENTAL SERVICES/ CARZIQO CAR RENTAL INC."
+        name:
+          - "CARZIQO TECHNOLOGIES LTD."
+          - "CORZIQO TECHNOLOGIES LTD."
+          - "CARZIQO CAR RENTAL SERVICES"
+          - "CARZIQO CAR RENTAL INC."
+      - match: "TLREX PHILIPPINES MANAGERS INC.; TLREX PH; and TLREX"
+        name:
+          - "TLREX PHILIPPINES MANAGERS INC."
+          - "TLREX PH"
+          - "TLREX"
+      - match: "DATA DRIVEN INVESTING CO., LTD.; DATA DRIVEN INVESTING; DDI"
+        name:
+          - "DATA DRIVEN INVESTING CO., LTD."
+          - "DATA DRIVEN INVESTING"
+          - "DDI"
+      - match: "ADVISORY AGAINST “GRIDBOT”, “GRIDBOT V2” “GRIDBOT PH,” “GRIDBOTPHILIPPINES,” “GRIDBOTWORLD,” and “GRIDBOTWORLD.COM”"
+        name:
+          - "GRIDBOT"
+          - "GRIDBOT V2"
+          - "GRIDBOT PH"
+          - "GRIDBOTPHILIPPINES"
+          - "GRIDBOTWORLD"
+          - "GRIDBOTWORLD.COM"
+      - match: "INSTAPONDO – AI REVIEW LIMIT"
+        name: "INSTAPONDO – AI REVIEW LIMIT"

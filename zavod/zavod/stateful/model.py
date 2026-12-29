@@ -7,10 +7,12 @@ from sqlalchemy import (
     Boolean,
     JSON,
     Index,
+    MetaData,
     text,
 )
 from nomenklatura.db import make_statement_table
-from zavod.db import meta, get_engine
+
+meta = MetaData()
 
 KEY_LEN = 255
 VALUE_LEN = 65535
@@ -28,13 +30,17 @@ position_table = Table(
     Column("is_pep", Boolean, nullable=True),
     Column("topics", JSON, nullable=False),
     Column("dataset", Unicode(VALUE_LEN), nullable=False),
-    Column("created_at", DateTime, nullable=False, index=True),  # Index for sorting
+    Column("created_at", DateTime, nullable=False),
+    # The last crawler run that categorised the position.
+    Column("last_seen", DateTime, nullable=True),
     # Should not be null when edited by a user, only for instances created by a crawler.
     Column("modified_at", DateTime, nullable=True),
     Column("modified_by", Unicode(KEY_LEN), nullable=True),
     Column("deleted_at", DateTime, nullable=True, index=True),  # Index for filtering
 )
-statement_table = make_statement_table(meta)
+# Nomenklatura's table: kept off ``meta`` (the Alembic target) so the
+# migrations don't manage it; created where it is written.
+statement_table = make_statement_table(MetaData())
 
 
 program_table = Table(
@@ -44,6 +50,28 @@ program_table = Table(
     Column("key", Unicode(KEY_LEN), nullable=False, unique=True),
     Column("title", Unicode(VALUE_LEN), nullable=True),
     Column("url", Unicode(VALUE_LEN), nullable=True),
+)
+
+
+observation_table = Table(
+    "observation",
+    meta,
+    Column("id", Integer, primary_key=True),
+    Column("dataset", Unicode(KEY_LEN), nullable=False),
+    # The authority-issued designation ID, never the FtM entity ID. The row with
+    # an empty key marks the dataset's baseline, and must never be deleted.
+    Column("key", Unicode(KEY_LEN), nullable=False),
+    # "" when only the key is observed: NULLs never conflict in a unique index.
+    Column("checksum", Unicode(KEY_LEN), nullable=False),
+    Column("first_seen", DateTime, nullable=False),
+    Column("last_seen", DateTime, nullable=False),
+    Index(
+        "ix_observation_dataset_key_checksum",
+        "dataset",
+        "key",
+        "checksum",
+        unique=True,
+    ),
 )
 
 
@@ -100,19 +128,3 @@ review_entity_table = Table(
         unique=True,
     ),
 )
-
-
-def create_db() -> None:
-    """Create all stateful database tables."""
-    engine = get_engine()
-    meta.create_all(
-        bind=engine,
-        checkfirst=True,
-        tables=[
-            position_table,
-            statement_table,
-            program_table,
-            review_table,
-            review_entity_table,
-        ],
-    )

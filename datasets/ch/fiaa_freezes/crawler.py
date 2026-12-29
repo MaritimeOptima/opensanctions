@@ -5,7 +5,8 @@ from typing import Any
 
 from rigour.mime.types import CSV
 
-from zavod import Context, helpers as h
+from zavod import Context
+from zavod import helpers as h
 
 LOCAL_PATH = Path(__file__).parent
 SPARQL_URL = "https://fedlex.data.admin.ch/sparqlendpoint"
@@ -51,7 +52,10 @@ def crawl_row(context: Context, row: dict[str, str]) -> None:
         start_date=row.pop("Listed"),
         end_date=row.pop("Delisted"),
     )
+    h.apply_date(sanction, "listingDate", row.pop("Listing date"))
+    h.apply_date(sanction, "modifiedAt", row.pop("Modified"))
     sanction.add("sourceUrl", row.pop("Source URL"))
+    h.finalize_sanction(context, sanction, amendments_dated=True)
     if h.is_active(sanction):
         entity.add("topics", "sanction")
     context.emit(sanction)
@@ -117,7 +121,7 @@ def check_fedlex_versions(context: Context) -> None:
                 version_url=f"https://www.fedlex.admin.ch/eli/{eli}/{compact}/de",
             )
 
-    for eli in ordinances.keys():
+    for eli in ordinances:
         if eli not in found:
             context.log.warning(
                 "Known asset-freeze ordinance disappeared from Fedlex",

@@ -1,4 +1,4 @@
-title: Japan Economic Sanctions and List of Eligible People
+title: Japan MOF Economic Sanctions and List of Designated Persons
 entry_point: crawler.py
 prefix: ja-mof
 coverage:
@@ -7,34 +7,31 @@ coverage:
   start: 2021-10-21
 load_statements: true
 summary: >-
-  Sanctions imposed by Japan under its Foreign Exchange and Foreign Trade Law.
+  UN-mandated and autonomous asset freezes under Japan's Foreign Exchange Act
 description: |
-  > The Foreign Exchange Law is based on the free conduct of foreign transactions,
-  > but "when we recognize that it is necessary to fulfill our international commitments
-  > in good faith" and "we contribute to international efforts for international
-  > peace." "When we find it particularly necessary to do so" or "when a Cabinet decision
-  > is made to take countermeasures as it is particularly necessary to maintain Japan's
-  > peace and security", the competent minister (Minister of Finance and the Minister of
-  > Economy, Trade and Industry) The Minister) is supposed to be able to implement the
-  > required economic sanctions.
-  >
-  > Currently, as such economic sanctions, weapons bans on the Democratic Republic of
-  > Congo, such as the institutions of the former Iraqi administration, senior officials
-  > of the former Iraqi administration or their related persons, Tulliburn officials,
-  > terrorists, etc. Libya's Kadafi Revolutionary Leaders and their relationships, including
-  > those who violated, those involved in the inhibition of peace in Sudan, those involved
-  > in North Korea's missile or mass destruction weapons program, those who violated weapons
-  > bans against Somalia, etc. , Syrian President Al Assad and his associates, those who
-  > are judged to be directly involved in the "merger" of Crimea or the destabilization
-  > of eastern Ukraine, and those who were involved in acts that impair peace in the
-  > Central African Republic. Persons involved in activities that threaten peace in the
-  > Republic of Yemen, persons involved in acts that threaten peace in South Sudan, persons
-  > involved in nuclear activities in Iraq, and acts that threaten peace in the Republic
-  > of Syria. Asset freeze measures, etc. are being implemented for those involved
-  > in the above.
+  Individuals and organisations subject to asset freezes under Japan's Foreign
+  Exchange and Foreign Trade Act.
+  The Minister of Finance and the Minister of Economy, Trade and Industry may impose
+  such measures to fulfil Japan's international commitments, to contribute to
+  international efforts for peace, or following a Cabinet decision that measures are
+  needed to maintain Japan's peace and security.
+
+  Payments to designated persons, and capital transactions with them such as deposit,
+  trust and loan contracts, require a licence. Licences are refused, which freezes
+  their assets in Japan.
+
+  The list combines measures implementing UN Security Council sanctions regimes with
+  designations Japan makes on its own in coordination with the United States, the EU
+  and others. It is organised by sanctions programme, each tied to a country, regime
+  or threat.
+
+  Under some programmes, the freeze also extends to organisations that a listed
+  organisation directly owns by 50% or more, unless the subsidiary's principal office
+  is in Japan. Such subsidiaries are not named on the list.
 publisher:
-  name: "Ministry of Finance"
-  acronym: MoF
+  name: 財務省
+  name_en: Ministry of Finance
+  acronym: MOF
   description: |
     The Ministry of Finance (財務省) is the Japanese ministry that has
     jurisdiction over ensuring sound finances, realizing fair taxation,
@@ -47,7 +44,7 @@ url: https://www.mof.go.jp/policy/international_policy/gaitame_kawase/gaitame/ec
 tags:
   - list.sanction
   - sector.financial
-  - issuer.west
+  - publisher.mnfu
 data:
   url: https://www.mof.go.jp/policy/international_policy/gaitame_kawase/gaitame/economic_sanctions/list.html
   format: XLSX
@@ -396,15 +393,17 @@ lookups:
         values:
           - France
           - Tunisia
+      - match:
+          - コンゴ民主共和国； ルワンダ
+          - Democratic Republic of the Congo; Rwanda
+        values:
+          - Democratic Republic of the Congo
+          - Rwanda
   type.date:
     options:
       - match:
-          - 10月10
-          - 10月22
           - "59"
           - "31"
-          - 6月14
-          - 7月10
           - "1402-06-24"
           # "From the forged passport"
           - 偽造旅券より
@@ -413,62 +412,17 @@ lookups:
           - ヒジュラ暦
           - "の間"
           - "から"
-          - "4月13"
-          - "10月17"
-          - "10月19"
-          - "10月3"
-          - "11月14"
-          - "11月24"
-          - "11月26"
-          - "11月29"
-          - "12月10"
-          - "12月14"
-          - "12月2"
-          - "12月20"
-          - "12月21"
-          - "12月23"
-          - "12月29"
-          - "12月30"
-          - "12月31"
-          - "3月15"
-          - "3月18"
-          - "4月20"
-          - "4月28"
-          - "5月1"
-          - "5月18"
-          - "5月29"
-          - "5月31"
-          - "6月2"
-          - "6月3"
-          - "7月18"
-          - "7月21"
-          - "7月23"
-          - "7月25"
-          - "7月27"
-          - "7月30"
-          - "7月31"
-          - "8月13"
-          - "8月14"
-          - "8月18"
-          - "8月27"
-          - "9月1"
-          - "9月21"
-          - "9月27"
-          # Second half of "2026年８月14日及び９月４日に改訂" - the year only
-          # exists in the earlier part of the cell, which the split discards.
-          - "9月4"
           - yearunknown
-          - 9月28
-          - 3月13
           - おおむね30~35歳
-          - 7月17
-          - 3月25
-          - 6月10
+          - 訂
           - 、11月15
           - 、5月1
           - 、3月24
-          - 訂
           - "_x000D_"
+        value: null
+      # Month and day without a year, e.g. the "12月19" in "2020年７月16日（2023年10月30日、
+      # 12月19日及び2026年10月15日に改訂）": the year only appears in an earlier part of the cell.
+      - regex: '^\d{1,2}月\d{1,2}$'
         value: null
       - match: Born at Ravni, Republic of Serbia, on 1 June 1941
         value: "1941-06-01"
@@ -572,6 +526,10 @@ lookups:
         values:
           - "2000-02-20"
           - "2000-02-29"
+      - match: 1959年から1965年の間
+        values:
+          - 1959
+          - 1965
       - match: 1984年から1986年までの間
         values:
           - 1984
@@ -691,7 +649,9 @@ lookups:
         values:
           - 1968
           - 1963-09-29
-      - match: 1968年頃;1970/12/25;1971
+      - match:
+          - 1968年頃;1970/12/25;1971
+          - 1968年頃;1970/12/25;1971年
         values:
           - 1968
           - 1970-12-25
@@ -821,10 +781,12 @@ lookups:
         value: FA0157612
       - match: パキスタン旅券 NC5140251 （2009年10月23日発行、2014年10月22日失効、2013年時点で公式に失効措置済み）
         value: NC5140251
-      - match: フランス旅券05AT521433（2005年11月30日Sous-Prefecture of police of Lorient, Franceにより発行）
+      - match: フランス番号 05AT521433（2005年11月30日にLorient, Franceにおいてsous-prefecture of policeにより発行）
         value: 05AT521433
-      - match: フランス国民IDカード番号050456101445（2005年5月19日Sous-Prefecture of police of Lorient, Franceにより発行）
-        value: "050456101445"
+      - match: フランス050456101445（2005年５月19日にLorient, Franceにおいてsous-prefecture of policeにより発行）； フランス0205561020089（2002年５月30日 にEmilie Edwige Konig 名義で発行）
+        values:
+          - "050456101445"
+          - "0205561020089"
       - match: インドネシア旅券番号 W344982（1985年3月4日Jakarta, Indonesia生まれのAngga Dimas Peshadaとして発行）
         value: W344982
       - match: インドネシア旅券番号 A2823222（1975年7月14日Rembang, Jawa Tengah, Indonesia生まれのWiji Joko Santosoとして2012年5月28日発行、2017年5月28日失効）
@@ -1007,6 +969,36 @@ lookups:
           - "03111298"
           - "003111298"
           - "0216155930"
+      # DRC passport OP0204168 (expired 2022-07-05); DRC passport OB0072391
+      - match: コンゴ民主共和国旅券OP0204168（2022年7月5日失効）； コンゴ民主共和国旅券OB0072391（2014年12月28日失効）
+        values:
+          - OP0204168
+          - OB0072391
+      - match: "アフガニスタン外交旅券 D0009720（2021年10月12日にアフガニスタンのカブールで発行、2026年10月12日に失効、氏名の英字表記：Abdul Latif Mansoor）; アフガニスタン外交旅券D0010442（2024年11月13日発行、2029年11月13日に失効）； アフガニスタン旅券 P05629010"
+        values:
+          - D0009720
+          - D0010442
+          - P05629010
+      - match: "アフガニスタン外交旅券 D0009751（2021年10月16日にアフガニスタンのカブールで発行、2026年10月16日に失効）； アフガニスタン旅券 P04999950（2025年２月４日に発行、2035年２月４日に失効）； アフガニスタン旅券 P02444826"
+        values:
+          - D0009751
+          - P04999950
+          - P02444826
+      - match: "アフガニスタン外交旅券D0009716（2021年９月25日にアフガニスタンのカブールで発行、氏名の英字表記：Amir Khan Mutaqi、氏名のアラビア語表記： اميرخان متقي、2026 年９月25日に失効)； アフガニスタン外交旅券D0009803 (2021年12月13日発行、2026年12月13日に失効)； アフガニスタン外交旅券D0010741 (2026年8月5日発行、2031年8月5日に失効)； アフガニスタン旅券 P02444824"
+        values:
+          - D0009716
+          - D0009803
+          - D0010741
+          - P02444824
+      - match: "アフガニスタン外交旅券D0009755（2021年10月23日発行、2026年10月23日失効、氏名の英字表記：Abdulhaq Waseeq)； アフガニスタン外交旅券D0010689（2026年３月29日発行、2031年３月29日失効、氏名の英字表記：Abdulhaq Waseeq、氏名のアラビア語表記： عبد الحق وثيق)； アフガニスタン旅券P00429350"
+        values:
+          - D0009755
+          - D0010689
+          - P00429350
+      - match: "アフガニスタン外交旅券D0009770（2021年10月31日にアフガニスタンのカブールで発行、2026年10月31日に失効、氏名の英字表記：KHIRULLAH KHAIRKHWA、氏名のアラビア語表記：خيرالله خيرخواه）； アフガニスタン旅券P04411676"
+        values:
+          - D0009770
+          - P04411676
   type.name:
     lowercase: true
     normalize: true

@@ -1,9 +1,10 @@
-from datetime import datetime
 import re
+from datetime import UTC, datetime
 
 from lxml.html import HtmlElement
 
-from zavod import Context, helpers as h
+from zavod import Context
+from zavod import helpers as h
 
 START_YEAR = 2019
 START_MONTH = 1
@@ -97,9 +98,11 @@ def crawl_row(
         )
 
     end_date = row.pop("Date of release", None)
-    for br in reasons_cell.xpath(".//br"):
-        br.tail = br.tail + "\n" if br.tail else "\n"
-    reason = reasons_cell.text_content().split("\n")
+    reason = [
+        text.strip()
+        for text in h.xpath_strings(reasons_cell, ".//text()")
+        if text.strip()
+    ]
     # key is type-ignored to avoid a re-key
     sanction = h.make_sanction(
         context,
@@ -120,7 +123,7 @@ def crawl_row(
 
 
 def crawl(context: Context) -> None:
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     year = START_YEAR
     month = START_MONTH
     while (year, month) <= (now.year, now.month):
@@ -139,11 +142,24 @@ def crawl(context: Context) -> None:
         doc = context.fetch_html(
             context.data_url, data=data, method="POST", cache_days=1
         )
+        tables = h.xpath_elements(doc, "//table[@cellspacing=1]")
+        if len(tables) == 0 and (year, month) == (now.year, now.month):
+            # Early in a month the source has no detentions to list yet and leaves out
+            # the whole table. Every past month has detentions, so there it still fails.
+            context.log.info(
+                "No detentions listed yet for the current month",
+                year=year,
+                month=month,
+            )
+            break
         table = h.xpath_element(doc, "//table[@cellspacing=1]")
         for row in h.parse_html_table(
             table, header_tag="td", skiprows=1, slugify_headers=False
         ):
             crawl_row(context, h.cells_to_str(row), row.pop("Nature of deficiencies"))
+        # Commit the cache after each month, so the database transaction doesn't
+        # stay open for the whole crawl.
+        context.flush()
 
         # Increment month and roll over year
         if month == 12:

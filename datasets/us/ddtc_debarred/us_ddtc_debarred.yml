@@ -33,7 +33,9 @@ url: "https://www.pmddtc.state.gov/ddtc_public/ddtc_public?id=ddtc_kb_article_pa
 tags:
   - list.sanction
   - list.export
-  - juris.us
+  - sector.defense
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Directorate of Defense Trade Controls
   acronym: DDTC
@@ -50,6 +52,7 @@ data:
 dates:
   formats: ["%B %Y", "%B, %Y", "%B,, %Y"]
   months:
+    "January": "Janurary"
     "February": "Febuary"
 
 assertions:

@@ -19,7 +19,8 @@ description: |
 url: https://www.abf.gov.au/about-us/what-we-do/sponsor-sanctions/register-of-sanctioned-sponsors#
 tags:
   - list.debarment
-  - issuer.west
+  - publisher.mnfu
+  - risk.misconduct
 publisher:
   name: Australian Border Force
   acronym: ABF

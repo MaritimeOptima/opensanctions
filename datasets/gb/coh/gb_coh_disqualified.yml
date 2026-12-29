@@ -9,7 +9,7 @@ load_statements: true
 ci_test: false
 summary: >
   Individuals which have been disqualified from holding the post of a
-  company director in the United Kingdom following a court decision.
+  company director in the United Kingdom following a court decision or disqualification undertaking.
 description: |
   **NOTE:** This crawler retrieves incomplete data because of the way the source
   web site returns results. While a work-around is available, it involves signing
@@ -38,12 +38,15 @@ description: |
   > * a company insolvency practitioner
 
   Directors can be disqualified for up to 15 years.
+tags:
+  - list.debarment
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: The Insolvency Service
   acronym: CoH
   description: >
-    The Insolvency Service is an executive agency, sponsored by the Department
-    for Business, Energy & Industrial Strategy. It is responsible for
+    The Insolvency Service is an executive agency, sponsored by the Department for Business, Innovation, Science and Trade. It is responsible for
     bankruptcies, but also the handling of financial wrong-doing.
   url: https://www.gov.uk/government/organisations/insolvency-service
   country: gb
@@ -146,3 +149,8 @@ lookups:
       - match: P.O.BOX 14155-6569
         prop: postOfficeBox
         value: "14155-6569"
+deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - gb_coh_disqualified.yml
+    - disqualified.py

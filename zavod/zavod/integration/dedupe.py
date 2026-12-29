@@ -1,20 +1,20 @@
-from typing import Any, TYPE_CHECKING
-
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
 from followthemoney import model
 from nomenklatura.db import Session, make_session
-from nomenklatura.xref import xref
-from nomenklatura.resolver import Resolver, Linker
 from nomenklatura.judgement import Judgement
 from nomenklatura.matching import DefaultAlgorithm, get_algorithm
+from nomenklatura.resolver import Linker, Resolver
+from nomenklatura.xref import xref
 
 from zavod.entity import Entity
+from zavod.integration.logic import logic_decide
 from zavod.logs import get_logger
 from zavod.meta import Dataset
-from zavod.integration.logic import logic_decide
 
 if TYPE_CHECKING:
-    from zavod.store import Store
+    from zavod.store import LakeStore
 
 log = get_logger(__name__)
 
@@ -42,13 +42,13 @@ def get_dataset_linker(dataset: Dataset) -> Linker[Entity]:
 def blocking_xref(
     resolver: Resolver[Entity],
     session: Session,
-    store: "Store",
+    store: "LakeStore",
     state_path: Path,
     limit: int = 5000,
     patience: int = 500000,
     auto_threshold: float | None = None,
     algorithm: str = DefaultAlgorithm.NAME,
-    focus_datasets: set[str] = set(),
+    focus_datasets: set[str] | None = None,
     schema_range: str | None = None,
     user: str = "zavod/xref",
     discount_internal: float = 1.0,

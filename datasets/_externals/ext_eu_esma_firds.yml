@@ -10,6 +10,9 @@ exports:
   - statistics.json
   - entities.delta.json
 deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - ext_eu_esma_firds.yml
   cpu: "3000m"
   memory: "5000Mi"
   memory_limit: "8000Mi"
@@ -24,6 +27,7 @@ description: |
   issuers, and includes information such as the instrument's name, ISIN, and LEI.
 tags:
   - sector.financial
+  - sector.securities
 url: https://registers.esma.europa.eu/publication/searchRegister?core=esma_registers_firds_files
 publisher:
   name: European Securities and Markets Authority
@@ -65,7 +69,6 @@ config:
   topic_gated: true
   index_options:
     memory: 3000
-  threshold: 0.6
   algorithm: logic-v1
   topics:
     - sanction

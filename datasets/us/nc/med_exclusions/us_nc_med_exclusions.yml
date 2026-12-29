@@ -13,8 +13,10 @@ description: |
   > An excluded provider is not entitled to bill or be reimbursed for medical services
   > provided to any federal or state health care program beneficiary.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: NC Medicaid Division of Health Benefits
   description: |
@@ -31,17 +33,24 @@ data:
 
 dates:
   formats: ["%m/%d/%Y"]
-# Individual providers arrive twice, as the excluded LegalEntity and as the Person who
-# owns it, and dedupe merges the pair into a Person - so LegalEntity drains into Person.
+# A provider given as their own owner is a Person; the rest stay LegalEntity.
 assertions:
   min:
+    entity_count: 180
     schema_entities:
-      LegalEntity: 50
-      Person: 100
+      Person: 120
+      LegalEntity: 40
   max:
+    entity_count: 350
     schema_entities:
-      LegalEntity: 300
       Person: 250
+      LegalEntity: 150
+names:
+  schema_rules:
+    Person:
+      # Owner cells can include a trading name: "X d\b\a Y", "X/Y HOMES"
+      reject_chars: "/\\"
+
 lookups:
   type.identifier:
     options:

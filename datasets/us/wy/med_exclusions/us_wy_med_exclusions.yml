@@ -12,8 +12,10 @@ description: |
   the state Medicaid program. Providers listed are not allowed to receive reimbursement for
   Medicaid services in any capacity.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Wyoming Department of Health
   description: |

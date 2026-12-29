@@ -1,14 +1,15 @@
 import tempfile
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urljoin
 
-from zavod import Context, helpers as h
+from zavod import Context
+from zavod import helpers as h
 from zavod.extract.llm import run_image_prompt
-from zavod.stateful.positions import YEAR_DAYS
 from zavod.shed.bs_tokyo_mou_psc import crawl_psc_records
+from zavod.stateful.positions import YEAR_DAYS
 
-TODAY = datetime.today()
+TODAY = datetime.now(UTC)
 HEADERS = {
     "Content-Type": "application/x-www-form-urlencoded",
     "Referer": "https://bsis.bsmou.org/public/?action=login",
@@ -34,7 +35,7 @@ SEARCH_DATA = {
     "sort3": "0",
     "sort4": "DESC",
 }
-LLM_VERSION = "gpt-4o"
+LLM_VERSION = "openai:gpt-6.1-sol"
 PROMPT = """This is an image of a numeric CAPTCHA.
 Extract the 5-digit number shown in the image and return it as JSON: {"code": "XXXXX"}.
 Preserve leading zeros. The answer is always exactly 5 digits."""
@@ -87,7 +88,7 @@ def crawl(context: Context) -> None:
             attempt_login(context)
             break
         except ValueError as exc:
-            context.log.warning(str(exc))
+            context.log.info(str(exc))
             if attempt == MAX_LOGIN_ATTEMPTS:
                 raise RuntimeError(
                     f"Login failed after {MAX_LOGIN_ATTEMPTS} attempts"

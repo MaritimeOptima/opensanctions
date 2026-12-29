@@ -15,8 +15,9 @@ description: |
   including Medicaid.
 tags:
   - list.debarment
-  - sector.medical
-  - sector.usmed.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: DC Office of Contracting and Procurement
   acronym: OCP

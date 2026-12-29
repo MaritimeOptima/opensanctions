@@ -5,7 +5,6 @@ coverage:
   schedule: "20 4 1,15 * *"
   start: "2026-02-23"
 load_statements: true
-ci_test: false  # zyte not available in CI
 summary: >
   List of excluded individuals and entities for Texas Medicaid and other HHS programs
 description: |
@@ -17,8 +16,10 @@ description: |
     U.S. Health & Human Services OIG (Medicare) exclusion actions, and "Permissive" exclusions as allowed by various
     legal authorities.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: The Texas Health & Human Services Commissions (Commission) Office of Inspector General (OIG)
   description: >
@@ -59,6 +60,7 @@ lookups:
           - 1885136769
           - 1225533057
           - 118771347
+          - 1245854461
         prop: registrationNumber
   names:
     options:
@@ -125,3 +127,15 @@ lookups:
         names:
           - SCZ Investments, LLC
           - Rotunda Pharmacy
+      - match: JABAM, LLC d/b/a Roma Pharmacy
+        names:
+          - JABAM, LLC
+          - Roma Pharmacy
+      - match: AleRx Corp. d/b/a Santa Fe Pharmacy
+        names:
+          - AleRx Corp
+          - Santa Fe Pharmacy
+      - match: One Train Corp. d/b/a Central Pharmacy
+        names:
+          - One Train Corp
+          - Central Pharmacy

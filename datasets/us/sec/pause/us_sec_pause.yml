@@ -25,6 +25,9 @@ description: |
   > You can view the [official SEC release describing and providing more details about this list](https://www.sec.gov/rules/other/2007/34-56534.pdf).
   > If you have information, questions or comments about the entities on
   > this list, submit a question or complaint to the SEC.
+tags:
+  - list.watch
+  - risk.unlicensed
 publisher:
   name: Securities and Exchange Commission
   acronym: SEC
@@ -104,6 +107,7 @@ lookups:
           - "No Address IdentifiedPhone: NoneFax: NoneEmail: NoneWebsite: www.stockaccessinc.com"
           - "600 Pennsylvania Avenue, NWWashington, DC 20580Phone: (202) 326-2222Fax: \xa0NoneEmail: \xa0support@swoopventures.comWebsite: \xa0https://www.swoopventures.com/"
           - "101 California St, Suite 2710San Francisco, CA 94111Phone: 1-909-285-1520Fax: NoneEmail: support@wavefrontcapital.com\xa0Website: https://wavefrontcapital.com/"
+          - "Altunizade District, incl Dead End Street No: 3 Flat: 3Uskiidar, Istanbul"
         prop: notes
   type.email:
     options:

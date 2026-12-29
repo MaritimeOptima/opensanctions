@@ -11,10 +11,12 @@ from collections.abc import Iterator
 from urllib.parse import urljoin
 
 from normality import squash_spaces
+from rigour.text.scripts import text_scripts
 
-from zavod import Context, Entity, helpers as h
-from zavod.util import Element
+from zavod import Context, Entity
+from zavod import helpers as h
 from zavod.extract.zyte_api import fetch_html
+from zavod.util import Element
 
 # Success marker for Zyte unblocking: the language switcher is on every real page.
 UNBLOCK = ".//div[contains(@class, 'lang')]"
@@ -37,19 +39,21 @@ OPERATOR_LABEL = "The person in connection with whomsanctions have been applied"
 VESSEL_SKIP_LABELS = {
     "Length (m)",  # no FtM vessel property
     "Sanctions",  # sanctioning country, already on the Sanction via publisher
-    "Sanctions lifted",
+    "Sanctions canceled",
     "Cases of AIS shutdown",  # behavioural flags — revisit if we want them as notes
     "Calling at russian ports",
     "Visited ports",
     "Builder (country)",  # shipyard — not modelled
 }
 
-# Entity-page (col-sm-8) labels we don't emit as properties. "Within the structure of
-# Rostec" is handled separately (parsed into Ownership edges), not skipped.
+# Entity-page (col-sm-8) labels we don't emit as properties. "Within the structure of Rostec"
+# is handled separately (parsed into Ownership edges), not skipped.
 COMPANY_SKIP_LABELS = {
     "Products",
-    # A relationship to other entities, not a property of this one.
-    "Banks that serve the enterprise",
+    # Weapon systems linked to the entity (e.g. "Kh-59M2/M2A Missile"), which we don't model.
+    "Weapons",
+    # Bank pages list the weapon systems of each client enterprise.
+    "Means of destruction",
     # A repeating block listing the machine tools at the plant, which we don't model.
     # "Name" here is a tool's name, not a company name — the company name is read from
     # COMPANY_NAME_LABEL. If the source ever moved the company name into this row,
@@ -57,16 +61,20 @@ COMPANY_SKIP_LABELS = {
     "Name",
     "Serial number",
     "Manufacturer",
-    "Manufacturer`s country",
-    "Plant of the location",
+    "Manufacturer country",
+    "Location plant",
     "Plant`s involvement in weapons production",
 }
 
 # Liquidated companies render a status badge inside the name label, so the label text reads
-# "Full name of legal entity Liquidated 30.05.2025" rather than the bare field name. We match
-# the name label by prefix and lift any trailing "Liquidated <date>" into a dissolution date.
+# "Full name of legal entity Liquidated 01.06.2022" rather than the bare field name. We
+# match the name label by prefix and lift any trailing "Liquidated <date>" into a
+# dissolution date.
 COMPANY_NAME_LABEL = "Full name of legal entity"
 LIQUIDATED_RE = re.compile(r"\bLiquidated\b\s*(?P<date>[\d.]*)")
+
+# Company-page row listing the banks that serve the enterprise (linked to finances/companies).
+SERVING_BANKS_LABEL = "Banks that serve the enterprise"
 
 # Trailing connection status on a SWIFT row: "ROSYRU2PXXX (Disconnected)".
 SWIFT_STATUS_RE = re.compile(r"\s*\([^)]*\)\s*$")
@@ -85,10 +93,10 @@ PERSON_BIRTHPLACE_LABELS = ["Place of birth"]
 PERSON_PASSPORT_LABELS = ["Passport", "Foreign passport"]
 PERSON_POSITION_LABELS = [
     "Position",
-    "Positions or membership in the governance bodies of the russian MIC",
     "Other positions",
     "Previous positions",
-    "Former position in the management bodies of the Russian military-industrial complex",
+    "Positions or membership in the governance bodies of the russian MIC",
+    "Former position in the management bodies of the russian MIC",
     # Left untranslated by the /en site: "Former positions".
     "Колишні посади",
 ]
@@ -96,25 +104,51 @@ PERSON_POSITION_LABELS = [
 PERSON_LINK_LABELS = ["Links", "Archive links"]
 
 # "Go to site" is a footer navigation button, not entity data.
-PERSON_SKIP_LABELS = {"Go to site", "Permission for illegal excavations"}
+PERSON_SKIP_LABELS = {
+    "Go to site",
+    "Permission for illegal excavations",
+}
 
 
-# Persons list their name forms in a fixed order (verified across sections): the site
-# renders name_uk, then name_ru, then name_en (Latin). When exactly three forms are present
-# this order is authoritative, so we tag languages by position. We deliberately don't infer
-# language any other way — script detection can't tell a Ukrainian name from a Russian one
-# once it lacks Ukrainian-only letters — so any other shape is emitted untagged.
-PERSON_NAME_LANGS = ("ukr", "rus", "eng")
+# Persons normally list exactly three name forms, in an order that is fixed within each
+# section, so we tag languages by position. Script detection can't replace this: it can't
+# tell a Ukrainian name from a Russian one once it lacks Ukrainian-only letters.
+UK_RU_EN = ("ukr", "rus", "eng")
+UK_EN_RU = ("ukr", "eng", "rus")
+
+# Cyrillic values the source has in the English position. They only repeat the person's
+# Russian name in a garbled order, so they are dropped.
+SKIP_ENGLISH_NAMES = {"ЛЕОНИДОВИЧ Коледа Игорь"}
 
 
-def add_person_names(person: Entity, lines: list[str]) -> None:
-    """Add a person's name forms: positional uk/ru/en when all three are present, else
-    untagged (lang=None)."""
-    if len(lines) == len(PERSON_NAME_LANGS):
-        for value, lang in zip(lines, PERSON_NAME_LANGS):
-            person.add("name", value, lang=lang)
-    else:
+def add_person_names(
+    context: Context,
+    person: Entity,
+    lines: list[str],
+    langs: tuple[str, ...],
+    url: str,
+) -> None:
+    """Add a person's name forms, tagged by position according to `langs`.
+
+    Names are left untagged (lang=None) if there aren't exactly three, or if the one in the
+    English position has no Latin letters, which suggests the order isn't the expected one.
+    Some Latin is enough, because English names often contain stray Cyrillic lookalikes.
+    """
+    if len(lines) != len(langs):
         person.add("name", lines)
+        return
+    english = lines[langs.index("eng")]
+    if english not in SKIP_ENGLISH_NAMES and "Latin" not in text_scripts(english):
+        context.log.warning(
+            "English name has no Latin letters, name order may have changed",
+            names=lines,
+            url=url,
+        )
+        person.add("name", lines)
+        return
+    for value, lang in zip(lines, langs):
+        if value not in SKIP_ENGLISH_NAMES:
+            person.add("name", value, lang=lang)
 
 
 def label_map(doc: Element) -> dict[str, Element]:
@@ -226,9 +260,9 @@ def pop_prefixed(pairs: dict[str, Element], prefix: str) -> tuple[Element | None
 def emit_succession(
     context: Context, predecessor_id: str, value_el: Element, page_url: str
 ) -> None:
-    """Link a liquidated company to the legal successor named in its 'Assignee' row.
+    """Link a liquidated company to the successor named in its 'Assignee' row.
 
-    The Assignee value links to another company page whose trailing id keys the successor the
+    The value links to another company page whose trailing id keys the successor the
     same way every company page does, so we reference it without a fetch: a stub carries the
     name (visible here) and merges by id with the successor's own crawl when a listing reaches
     it. Silently no-ops when the row has no link or name.
@@ -251,6 +285,40 @@ def emit_succession(
     rel.add("predecessor", predecessor_id)
     rel.add("successor", successor_id)
     context.emit(rel)
+
+
+def emit_serving_banks(
+    context: Context, entity_id: str, value_el: Element, page_url: str
+) -> None:
+    """Link an enterprise to each bank in its 'Banks that serve the enterprise' row.
+
+    Each link's trailing id keys the bank like every company page (`ua-ws-entity-<id>`),
+    so the stub merges with the bank's own page in `finances/companies`.
+    """
+    links = h.xpath_elements(value_el, ".//a[@href]")
+    if not links and h.element_text(value_el):
+        context.log.warning("Serving banks row has no links", url=page_url)
+    for link_el in links:
+        href = link_el.get("href", "")
+        url_id = url_id_of(href)
+        bank_id = context.make_slug("entity", url_id)
+        if not url_id.isdigit() or bank_id is None:
+            context.log.warning(
+                "Unparseable serving bank link", href=href, url=page_url
+            )
+            continue
+        bank = context.make("LegalEntity")
+        bank.id = bank_id
+        bank.add("name", h.element_text(link_el))
+        bank.add("sourceUrl", urljoin(page_url, href))
+        context.emit(bank)
+
+        rel = context.make("UnknownLink")
+        rel.id = context.make_id(entity_id, SERVING_BANKS_LABEL, bank_id)
+        rel.add("subject", bank_id)
+        rel.add("object", entity_id)
+        rel.add("role", SERVING_BANKS_LABEL)
+        context.emit(rel)
 
 
 def rostec_parent_id(context: Context, structure_el: Element | None) -> str | None:
@@ -295,9 +363,7 @@ def crawl_entity_page(
     Shared by ships-company (descended inline from vessels) and every */companies-style
     listing section. Keyed `ua-ws-entity-<url_id>` to match the retiring API crawler.
     """
-    doc = fetch_html(
-        context, url, UNBLOCK, html_source="httpResponseBody", cache_days=CACHE_DAYS
-    )
+    doc = fetch_html(context, url, UNBLOCK, cache_days=CACHE_DAYS)
     pairs = entity_label_map(doc)
 
     # Read the Rostec holding chain before the entity is made: it decides the schema. An
@@ -331,7 +397,8 @@ def crawl_entity_page(
     entity.add_cast("Company", "bikCode", pop_text(pairs, "BIC"))
     entity.add("licenseNumber", pop_text(pairs, "Bank license"))
     entity.add("country", pop_text(pairs, "Country"))
-    entity.add("address", pop_text(pairs, "Address"))
+    # Some cells list several addresses, separated by "; ".
+    entity.add("address", h.multi_split(pop_text(pairs, "Address"), [";"]))
     if topic is not None:
         entity.add("topics", topic)
     entity.add("sourceUrl", url)
@@ -347,7 +414,7 @@ def crawl_entity_page(
     sanction = h.make_sanction(
         context, entity, key=program_key, program_key=program_key
     )
-    sanction.set("programUrl", url)
+    sanction.set("sourceUrl", url)
     sanction.add("reason", pop_text(pairs, "Reasons"))
     context.emit(entity)
     context.emit(sanction)
@@ -367,38 +434,126 @@ def crawl_entity_page(
     if successor_el is not None:
         emit_succession(context, entity_id, successor_el, url)
 
+    # Link to the banks servicing this enterprise (in the finances/companies section).
+    banks_el = pairs.pop(SERVING_BANKS_LABEL, None)
+    if banks_el is not None:
+        emit_serving_banks(context, entity_id, banks_el, url)
+
     for label in pairs:
         if label not in COMPANY_SKIP_LABELS:
             context.log.warning("Unmapped entity label", label=label, url=url)
     return entity_id
 
 
+def apply_birth_lines(person: Entity, lines: list[str]) -> None:
+    """Read birth date and place from the lines of a birth field.
+
+    The field carries the date then the place, usually as separate <br> lines
+    ("30.11.1979" / "Moscow, RSFSR, USSR") but sometimes on one line. A line with a leading
+    date contributes birthDate (+ any trailing place); a line without one is a place —
+    except the first line, which is still the date slot unless it holds no digits at all
+    and so cannot be a date in any form (type.date lookups null the remaining odd values).
+    """
+    for index, line in enumerate(lines):
+        # A "DD.MM.YYYY - DD.MM.YYYY" range encodes birth and death dates.
+        range_match = re.match(r"^([\d.]+)\s*[-–]\s*([\d.]+)$", line)
+        if range_match is not None:
+            h.apply_date(person, "birthDate", range_match.group(1))
+            h.apply_date(person, "deathDate", range_match.group(2))
+            continue
+        match = re.match(r"^(\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4})\b\s*(.*)$", line)
+        if match is not None:
+            h.apply_date(person, "birthDate", match.group(1))
+            if match.group(2):
+                person.add("birthPlace", match.group(2))
+        elif index == 0 and any(char.isdigit() for char in line):
+            h.apply_date(person, "birthDate", line)
+        else:
+            person.add("birthPlace", line)
+
+
+def crawl_vessel_captains(
+    context: Context, doc: Element, vessel_id: str, url: str
+) -> None:
+    """Emit the captains listed on a ship page.
+
+    Captains have no detail pages. The ship page wraps each captain card in a
+    `captains-profile<id>` block, which carries the captain's source id.
+    """
+    for profile in h.xpath_elements(doc, "//div[starts-with(@id,'captains-profile')]"):
+        captain_id = profile.get("id", "").removeprefix("captains-profile")
+        pairs: dict[str, Element] = {}
+        for label_el in h.xpath_elements(profile, ".//div[contains(@class,'col-4')]"):
+            label = h.element_text(label_el)
+            value_el = label_el.getnext()
+            if label and value_el is not None:
+                pairs.setdefault(label, value_el)
+
+        person = context.make("Person")
+        person.id = context.make_slug("person", captain_id)
+        add_person_names(
+            context, person, value_lines(pairs.pop("Name", None)), UK_RU_EN, url
+        )
+        apply_birth_lines(
+            person, value_lines(pairs.pop("Date and place of birth", None))
+        )
+        person.add("taxNumber", pop_text(pairs, "TIN"))
+        person.add("citizenship", value_lines(pairs.pop("Citizenship", None)))
+        person.add("topics", "poi")
+        ship_id = url_id_of(url)
+        person.add(
+            "sourceUrl", f"{context.data_url}/transport/captains?kp[ships]={ship_id}"
+        )
+        if person.id is None or not person.has("name"):
+            context.log.warning("Captain card yielded no id or name", url=url)
+            continue
+
+        sanction = h.make_sanction(
+            context, person, key="UA-WS-MARE", program_key="UA-WS-MARE"
+        )
+        sanctions_el = pairs.pop("Sanctions", None)
+        if sanctions_el is not None:
+            sanction.add("sourceUrl", h.xpath_strings(sanctions_el, ".//a/@href"))
+
+        rel = context.make("UnknownLink")
+        rel.id = context.make_id(vessel_id, "captain", person.id)
+        rel.add("subject", person.id)
+        rel.add("object", vessel_id)
+        rel.add("role", "captain")
+
+        context.emit(person)
+        context.emit(sanction)
+        context.emit(rel)
+
+        # The card links back to its ships and repeats their Category row.
+        pairs.pop("Master of the vessel", None)
+        pairs.pop("Category of the vessel", None)
+        for label in pairs:
+            context.log.warning("Unmapped captain label", label=label, url=url)
+
+
 def crawl_vessel_page(context: Context, url: str) -> None:
-    doc = fetch_html(
-        context, url, UNBLOCK, html_source="httpResponseBody", cache_days=CACHE_DAYS
-    )
+    doc = fetch_html(context, url, UNBLOCK, cache_days=CACHE_DAYS)
     pairs = label_map(doc)
 
     imo = pop_text(pairs, "IMO")
     vessel = context.make("Vessel")
     # Key by IMO; fall back to the source url id when there's no usable IMO at all, so a
     # missing/faulty IMO doesn't drop the vessel.
-    vessel.id = h.make_vessel_imo_id(imo) or context.make_slug("vessel", url_id_of(url))
+    vessel_id = h.make_vessel_imo_id(imo) or context.make_slug("vessel", url_id_of(url))
+    assert vessel_id is not None
+    vessel.id = vessel_id
     vessel.add("imoNumber", imo)
     vessel.add("name", pop_text(pairs, "Vessel name"))
     vessel.add("flag", pop_text(pairs, "Flag (Current)"))
     vessel.add("mmsi", pop_text(pairs, "MMSI"))
     vessel.add("callSign", pop_text(pairs, "Call sign"))
     vessel.add("type", pop_text(pairs, "Vessel Type"))
-    # The source relabelled the tonnage fields to carry the unit ("Gross tonnage (t)",
-    # "DWT (t)"). Read both the old and unit-suffixed labels so neither drift trips the
-    # unmapped-label warning; both feed the same numeric property.
-    vessel.add("grossRegisteredTonnage", pop_text(pairs, "Gross tonnage"))
     vessel.add("grossRegisteredTonnage", pop_text(pairs, "Gross tonnage (t)"))
-    vessel.add("deadweightTonnage", pop_text(pairs, "DWT"))
     vessel.add("deadweightTonnage", pop_text(pairs, "DWT (t)"))
     vessel.add("description", pop_text(pairs, "Vessel information"))
-    for name in h.multi_split(pop_text(pairs, "Former ship names"), [SPLIT]):
+    former_names = pop_text(pairs, "Former ship names")
+    for name in h.multi_split(former_names, [SPLIT]):
         vessel.add("previousName", name)
     for flag in h.multi_split(pop_text(pairs, "Flags (former)"), [SPLIT]):
         vessel.add("pastFlags", flag)
@@ -410,7 +565,7 @@ def crawl_vessel_page(context: Context, url: str) -> None:
     # transition both crawlers emit, and dedupe links old (ua-ws-*) and new (imo-*)
     # entities by their shared IMO / name. No programmatic rekey needed here.
     sanction = h.make_sanction(context, vessel, program_key="UA-WS-MARE")
-    sanction.set("programUrl", url)
+    sanction.set("sourceUrl", url)
     sanction.add("sourceUrl", resource_links(doc))
     # Category is a category and subcategory, e.g. "Transportation of military
     # cargo" > "Weapons and military equipment".
@@ -482,6 +637,8 @@ def crawl_vessel_page(context: Context, url: str) -> None:
             rel.add("object", vessel.id)
             context.emit(rel)
 
+    crawl_vessel_captains(context, doc, vessel_id, url)
+
     # Fail loud if the page exposes labels we neither map nor knowingly skip.
     for label in pairs:
         if label not in VESSEL_SKIP_LABELS:
@@ -490,7 +647,7 @@ def crawl_vessel_page(context: Context, url: str) -> None:
 
 def fetch_listing(context: Context, path: str, page: int) -> Element:
     url = f"{context.data_url}/{path}?page={page}&per-page={LISTING_PER_PAGE}"
-    return fetch_html(context, url, UNBLOCK, html_source="httpResponseBody")
+    return fetch_html(context, url, UNBLOCK, cache_days=1)
 
 
 def listing_max_page(doc: Element) -> int:
@@ -524,9 +681,26 @@ def listing_detail_urls(doc: Element, base: str, path: str) -> list[str]:
     return urls
 
 
-def crawl_listing(context: Context, path: str) -> Iterator[str]:
-    """Yield every detail-page URL across a paginated listing section."""
+def section_links(doc: Element) -> set[str]:
+    """Section paths ("tools/companies") linked from a page, without detail-page ids."""
+    pattern = re.compile(
+        r"^(?:https?://war-sanctions\.gur\.gov\.ua)?/en/([a-z-]+(?:/[a-z-]+)?)/?(?:\?.*)?$"
+    )
+    return {
+        m.group(1)
+        for href in h.xpath_strings(doc, "//a/@href")
+        if (m := pattern.match(href))
+    }
+
+
+def crawl_listing(context: Context, path: str, sections: set[str]) -> Iterator[str]:
+    """Yield every detail-page URL across a paginated listing section.
+
+    Adds the sections linked from the first listing page to `sections`: sibling sections
+    such as scientists/companies are linked only from their neighbour's listing tabs.
+    """
     first = fetch_listing(context, path, 1)
+    sections.update(section_links(first))
     last = listing_max_page(first)
     context.log.info("Enumerating listing", path=path, pages=last)
     seen: set[str] = set()
@@ -539,6 +713,9 @@ def crawl_listing(context: Context, path: str) -> Iterator[str]:
             if url not in seen:
                 seen.add(url)
                 yield url
+        # A section runs to hundreds of listing pages: commit the cache after each one
+        # so the database transaction doesn't stay open for the whole section.
+        context.flush()
 
 
 def person_label_map(doc: Element) -> dict[str, Element]:
@@ -566,15 +743,15 @@ def crawl_person_page(
     *,
     program_key: str | None,
     topic: str | None,
+    name_langs: tuple[str, ...],
 ) -> None:
     """Emit a Person from a persons-listing detail page (col-md-4 layout).
 
-    The Name cell lists every script form (uk / ru / latin) as <br>-separated lines, so a
-    single /en fetch yields all name variants — no per-language fetch needed.
+    The Name cell lists every script form (uk, ru and latin) as <br>-separated lines, in the
+    order given by `name_langs`, so a single /en fetch yields all name
+    variants — no per-language fetch needed.
     """
-    doc = fetch_html(
-        context, url, UNBLOCK, html_source="httpResponseBody", cache_days=CACHE_DAYS
-    )
+    doc = fetch_html(context, url, UNBLOCK, cache_days=CACHE_DAYS)
     pairs = person_label_map(doc)
 
     def take_lines(label: str) -> list[str]:
@@ -585,7 +762,7 @@ def crawl_person_page(
         raise ValueError(f"Cannot build person id from {url!r}")
     person = context.make("Person")
     person.id = person_id
-    add_person_names(person, take_lines("Name"))
+    add_person_names(context, person, take_lines("Name"), name_langs, url)
     person.add("taxNumber", take_lines("TIN"))
     for label in PERSON_CITIZENSHIP_LABELS:
         person.add("citizenship", take_lines(label))
@@ -599,28 +776,8 @@ def crawl_person_page(
         for position in take_lines(label):
             person.add("position", position)
 
-    # The birth field carries the date then the place, usually as separate <br> lines
-    # ("30.11.1979" / "Moscow, RSFSR, USSR") but sometimes on one line. A line with a leading
-    # date contributes birthDate (+ any trailing place); a line without one is a place —
-    # except the first line, which is still the date slot unless it holds no digits at all
-    # and so cannot be a date in any form (type.date lookups null the remaining odd values).
     for label in PERSON_DOB_LABELS:
-        for index, line in enumerate(take_lines(label)):
-            # A "DD.MM.YYYY - DD.MM.YYYY" range encodes birth and death dates.
-            range_match = re.match(r"^([\d.]+)\s*[-–]\s*([\d.]+)$", line)
-            if range_match is not None:
-                h.apply_date(person, "birthDate", range_match.group(1))
-                h.apply_date(person, "deathDate", range_match.group(2))
-                continue
-            match = re.match(r"^(\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4})\b\s*(.*)$", line)
-            if match is not None:
-                h.apply_date(person, "birthDate", match.group(1))
-                if match.group(2):
-                    person.add("birthPlace", match.group(2))
-            elif index == 0 and any(char.isdigit() for char in line):
-                h.apply_date(person, "birthDate", line)
-            else:
-                person.add("birthPlace", line)
+        apply_birth_lines(person, take_lines(label))
 
     if topic is not None:
         person.add("topics", topic)
@@ -633,7 +790,7 @@ def crawl_person_page(
     sanction = h.make_sanction(
         context, person, key=program_key, program_key=program_key
     )
-    sanction.set("programUrl", url)
+    sanction.set("sourceUrl", url)
     sanction.add("reason", take_lines("Reasons"))
 
     for label in PERSON_LINK_LABELS:
@@ -686,39 +843,9 @@ def crawl_shadow_fleet(context: Context) -> None:
             context.emit(vessel)
 
 
-def crawl_vessels(context: Context) -> None:
-    for url in crawl_listing(context, "transport/ships"):
+def crawl_vessels(context: Context, sections: set[str]) -> None:
+    for url in crawl_listing(context, "transport/ships", sections):
         crawl_vessel_page(context, url)
-
-
-def crawl_tools(context: Context) -> None:
-    """Tools factories (legal entities). The public /tools section lists equipment, not
-    companies; each equipment page links its manufacturer at /tools/company/<id>. Descending
-    into those is the only public path to the ~218 factory entities — the equipment itself is
-    not modelled. The seen-set avoids re-descending shared manufacturers.
-    """
-    seen: set[str] = set()
-    for equip_url in crawl_listing(context, "tools"):
-        doc = fetch_html(
-            context,
-            equip_url,
-            UNBLOCK,
-            html_source="httpResponseBody",
-            cache_days=CACHE_DAYS,
-        )
-        for href in h.xpath_strings(
-            doc, "//a[contains(@href,'/tools/company/')]/@href"
-        ):
-            match = re.search(r"/tools/company/(\d+)", href)
-            if match is None or match.group(1) in seen:
-                continue
-            seen.add(match.group(1))
-            crawl_entity_page(
-                context,
-                f"{context.data_url}/tools/company/{match.group(1)}",
-                program_key="UA-WS-MILIND",
-                topic="poi",
-            )
 
 
 # (listing path, program_key, topic) for the company-type sections; keyed
@@ -737,41 +864,59 @@ ENTITY_SECTIONS = [
     ("components/companies", "UA-WS-MILIND", "poi"),
     ("rostec", "UA-WS-MILIND", "poi"),
     ("finances/companies", "UA-WS-FINANCES", "poi"),
+    ("tools/companies", "UA-WS-MILIND", "poi"),
+    ("scientists/companies", "UA-WS-SCIENTISTS", "poi"),
     ("sanctions/companies", None, None),
 ]
-# Tools factories are crawled by crawl_tools (descended from equipment pages), not here,
-# because the /tools listing is equipment rather than companies.
 
-# (listing path, program_key, topic) for the person sections. sanctions/persons uses
-# topic=None / program_key=None for the same reason as the entity partner-sanctions list
-# above (re-published third-country sanctions, not re-marked here).
+# (listing path, program_key, topic, name order) for the person sections. sanctions/persons
+# uses topic=None / program_key=None for the same reason as the entity partner-sanctions
+# list above (re-published third-country sanctions, not re-marked here).
 PERSON_SECTIONS = [
-    ("kidnappers/persons", "UA-WS-KIDNAPPERS", "poi"),
-    ("sport/persons", "UA-WS-ATHLETES", "poi"),
-    ("propaganda/persons", "UA-WS-PROPAGANDISTS", "poi"),
-    ("stolen/persons", "UA-WS-STEALERS", "poi"),
-    ("executives", "UA-WS-EXECUTIVES", "poi"),
-    ("scientists/persons", "UA-WS-SCIENTISTS", "poi"),
-    ("sanctions/persons", None, None),
+    ("kidnappers/persons", "UA-WS-KIDNAPPERS", "poi", UK_EN_RU),
+    ("sport/persons", "UA-WS-ATHLETES", "poi", UK_RU_EN),
+    ("propaganda/persons", "UA-WS-PROPAGANDISTS", "poi", UK_RU_EN),
+    ("stolen/persons", "UA-WS-STEALERS", "poi", UK_EN_RU),
+    ("executives", "UA-WS-EXECUTIVES", "poi", UK_EN_RU),
+    ("scientists/persons", "UA-WS-SCIENTISTS", "poi", UK_RU_EN),
+    ("sanctions/persons", None, None, UK_RU_EN),
 ]
+
+# Linked sections we knowingly don't crawl. Any other section path linked from the site
+# that no crawl pass covers is reported, so a newly added section is noticed.
+IGNORED_SECTIONS = {
+    "news",
+    # Landing pages that only link their sub-sections.
+    "components",
+    "stolen",
+    # Equipment, drone models, weapons and stolen cultural objects, which we don't model.
+    "tools",
+    "uav",
+    "components/weapon",
+    "stolen/objects",
+    # A project page on one drone (Molniya-2R): its maker, its staff, parts and tools.
+    "page-molniya",
+    "page-molniya/components",
+    "page-molniya/persons",
+    "page-molniya/tools",
+    # The Molniya pagination links carry a doubled /en/en/ prefix.
+    "en/page-molniya",
+    # A project page on one missile (Dan-T): its components and their manufacturers,
+    # which link into the crawled components/companies section.
+    "page-dan-t",
+}
 
 
 def crawl(context: Context) -> None:
+    # Maritime: the homepage discovery of uncrawled sections is skipped, to save Zyte calls.
+    sections: set[str] = set()
+
     # Commit the cache after each section so the transaction doesn't have to run as long
     # as this long-running crawler.
     crawl_shadow_fleet(context)
     context.flush()
-    crawl_vessels(context)
+    crawl_vessels(context, sections)
     context.flush()
-    # crawl_tools(context)
-    # context.flush()
-    #
-    #    for path, program_key, topic in ENTITY_SECTIONS:
-    #       for url in crawl_listing(context, path):
-    #          crawl_entity_page(context, url, program_key=program_key, topic=topic)
-    #     context.flush()
 
-    #  for path, program_key, topic in PERSON_SECTIONS:
-    #     for url in crawl_listing(context, path):
-    #        crawl_person_page(context, url, program_key=program_key, topic=topic)
-    #   context.flush()
+    # Maritime: only vessels and the shadow fleet are crawled. The company and person
+    # sections (ENTITY_SECTIONS, PERSON_SECTIONS) and the tools pages are disabled.

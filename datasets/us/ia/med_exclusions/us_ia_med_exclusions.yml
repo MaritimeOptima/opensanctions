@@ -13,8 +13,10 @@ description: |
   sanctioned providers are not eligible for Medicaid reimbursement. In addition, services provided by entities
   owned or managed by sanctioned providers are not eligible for Medicaid reimbursement.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Iowa Health & Human Services
   description:
@@ -56,10 +58,19 @@ lookups:
       - match: "171092119"
         prop: idNumber
   type.date:
+    lowercase: true
     options:
+      - match:
+          - indefinite
+          - federal authority
+          - on payment plan
+        value: null
       - match: 104/2024
         value: 2024-10-04
       - match: 10/252024
         value: 2024-10-25
       - match: "12/17/2025 - on payment plan"
         value: 2025-12-17
+      # Added in the 2026-11-15 update alongside sanctions from Aug-Sep 2026
+      - match: 9/3/20265
+        value: 2026-09-03

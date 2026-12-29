@@ -20,7 +20,7 @@ def parse_date(text: str) -> str:
 
 def crawl_item(context: Context, url: str) -> None:
     try:
-        html = context.fetch_html(url, cache_days=60)
+        html = context.fetch_html(url, cache_days=60, encoding="utf-8")
     except RequestException as re:
         time.sleep(10)
         context.log.error(f"HTTP error: {re!r}", url=url)
@@ -57,6 +57,8 @@ def crawl_item(context: Context, url: str) -> None:
         context.log.warn("No ISIN code on page", url=url)
         return
     security = h.make_security(context, isin_code)
+    if security is None:
+        return
     security.add("sourceUrl", url)
     security.add("topics", "invest.ban")
     for prop, prop_val in values["security"].items():
@@ -105,6 +107,7 @@ def crawl(context: Context) -> None:
             doc = context.fetch_html(
                 context.data_url,
                 params=params,
+                encoding="utf-8",
                 # cache_days=10 if page > 5 else 0,
             )
         except RequestException:

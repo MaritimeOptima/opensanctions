@@ -53,7 +53,7 @@ If the fix is to move the crawler onto Zyte (the source is now blocked, geo-bloc
 throttled, or behind a JavaScript challenge), see
 `zavod/docs/best_practices/http_operations.md` for choosing the right helper
 (`fetch_html` for browser rendering, `fetch_text` / `fetch_json` / `fetch_resource`
-otherwise) and set `ci_test: false` on the dataset.
+otherwise).
 
 ## Step 3: Diagnose
 
@@ -93,11 +93,20 @@ above works over plain HTTPS.
 zavod crawl datasets/<path>/<dataset_name>.yml
 ```
 
-Check `data/datasets/<dataset_name>/issues.log` for remaining warnings. Then export
+Check the run's issues for remaining warnings. Then export
 and confirm the delta is plausible:
 
 ```bash
 zavod export datasets/<path>/<dataset_name>.yml
+```
+
+To see what changed against the last published run, diff the statements with
+[ftm-stmt](https://github.com/opensanctions/ftm-inspect):
+
+```bash
+uvx --from git+https://github.com/opensanctions/ftm-inspect.git ftm-stmt diff -o diff \
+    $(zavod archive url statements.pack --latest datasets/<path>/<dataset_name>.yml) \
+    "$(ls data/datasets/<dataset_name>/_artifacts/*/statements.pack | tail -1)"
 ```
 
 A healthy run shows:

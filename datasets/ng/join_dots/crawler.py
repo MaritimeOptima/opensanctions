@@ -1,6 +1,6 @@
-import openpyxl
-from typing import Any, cast
+from typing import cast
 from normality import squash_spaces, slugify
+from python_calamine import CalamineWorkbook
 from rigour.mime.types import XLSX
 import re
 
@@ -21,8 +21,8 @@ def clean_position(
     context: Context,
     *,
     position_name: str | None,
-    district: str,
-    person_name: str,
+    district: str | None,
+    person_name: str | None,
 ) -> str | None:
     """Normalise a raw position string, or returns None if the position name is invalid.
 
@@ -101,7 +101,7 @@ def parse_position_dates(string: str | None) -> tuple[str | None, str | None]:
 
 
 def crawl_pep(
-    context: Context, row: dict[str | None, Any]
+    context: Context, row: dict[str, str | None]
 ) -> tuple[str | None, str | None]:
     """Returns (person name, entity ID), or (None, None) if the PEP was not emitted."""
     name = row.pop("name")
@@ -155,7 +155,7 @@ def crawl_pep(
 
 
 def crawl_relative(
-    context: Context, row: dict[str | None, Any], pep_ids: dict[str, str]
+    context: Context, row: dict[str, str | None], pep_ids: dict[str, str]
 ) -> None:
     name = row.pop("name")
     pep_name = row.pop("pep_name")
@@ -192,8 +192,8 @@ def crawl(context: Context) -> None:
         "peps.xlsx", context.data_url + "datasets/nigeria/PEP_data.xlsx"
     )
     context.export_resource(peps_path, XLSX, title="PEPs source data")
-    workbook = openpyxl.load_workbook(peps_path, read_only=True)
-    for row in h.parse_xlsx_sheet(context, workbook.worksheets[0]):
+    workbook = CalamineWorkbook.from_path(peps_path)
+    for row in h.parse_xlsx_sheet(context, workbook.get_sheet_by_index(0)):
         name, entity_id = crawl_pep(context, row)
         if name is None:
             continue
@@ -213,7 +213,7 @@ def crawl(context: Context) -> None:
         context.data_url + "datasets/nigeria/PEP_relatives_data.xlsx",
     )
     context.export_resource(peps_path, XLSX, title="PEP Relatives source data")
-    workbook = openpyxl.load_workbook(peps_path, read_only=True)
-    for row in h.parse_xlsx_sheet(context, workbook.worksheets[0]):
+    workbook = CalamineWorkbook.from_path(peps_path)
+    for row in h.parse_xlsx_sheet(context, workbook.get_sheet_by_index(0)):
         if row:
             crawl_relative(context, row, pep_ids)

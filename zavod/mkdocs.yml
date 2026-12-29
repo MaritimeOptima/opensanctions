@@ -52,10 +52,12 @@ nav:
   - install.md
   - Tutorial: tutorial.md
   - Command-line usage: usage.md
+  - Database: database.md
   - metadata.md
   - context.md
   - helpers.md
   - Best practices:
+      - best_practices/source_recon.md
       - best_practices/strict_interpretation.md
       - best_practices/change_detection.md
       - best_practices/curated_datasets.md
@@ -68,14 +70,23 @@ nav:
       - best_practices/entity_id.md
       - best_practices/http_operations.md
       - best_practices/priorities.md
+      - best_practices/topics.md
       - best_practices/merge_checklist.md
       - best_practices/release.md
+      - best_practices/deprecation.md
       - best_practices/xpath_and_html.md
-  - Sanctions Programs: programs.md
-  - PEPs: peps.md
+  - Upgrading crawlers: upgrading_crawlers.md
+  - Sanctions:
+      - sanctions/index.md
+      - Programs: sanctions/programs.md
+      - Examples: sanctions/examples.md
+  - PEPs:
+      - peps/index.md
+      - Examples: peps/examples.md
   - Data extraction:
       - Names: extract/names.md
       - Enforcements: extract/enforcements.md
   - Data Reviews: data_reviews.md
   - Wikidata: wikidata.md
   - "EU Journal Sanctions": eu_journal_sanctions.md
+  - Skills layout: skills_layout.md

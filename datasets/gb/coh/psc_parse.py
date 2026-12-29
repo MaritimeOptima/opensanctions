@@ -1,25 +1,22 @@
 import csv
 import html
-import orjson
 import re
-import yaml
-from typing import Any, cast
 from collections.abc import Generator
-from zipfile import ZipFile
 from functools import lru_cache
 from io import TextIOWrapper
+from typing import Any, cast
 from urllib.parse import urljoin
-from rigour.util import MEMO_MEDIUM
+from zipfile import ZipFile
 
-from followthemoney.util import PathLike
+import orjson
+import yaml
 from followthemoney.types import registry
-from followthemoney.util import join_text
+from followthemoney.util import PathLike, join_text
+from rigour.util import MEMO_MEDIUM
 
 from zavod import Context
 from zavod import helpers as h
 
-BASE_URL = "http://download.companieshouse.gov.uk/en_output.html"
-PSC_URL = "http://download.companieshouse.gov.uk/en_pscdata.html"
 PUBLIC_BASE = "https://find-and-update.company-information.service.gov.uk"
 
 # Canonical PSC nature-of-control enumeration, published by Companies House
@@ -122,9 +119,10 @@ def clean_sector(text: str) -> str:
 
 
 def get_base_data_url(context: Context) -> str:
-    doc = context.fetch_html(BASE_URL)
-    for link in doc.findall(".//a"):
-        url = urljoin(BASE_URL, link.get("href"))
+    doc = context.fetch_html(
+        urljoin(context.data_url, "en_output.html"), absolute_links=True
+    )
+    for url in h.xpath_strings(doc, ".//a/@href"):
         if "BasicCompanyDataAsOneFile" in url:
             return url
     raise RuntimeError("No base data URL found!")
@@ -143,22 +141,21 @@ def read_base_data_csv(
     """
     with ZipFile(path, "r") as archive:
         for name in archive.namelist():
-            with archive.open(name, "r") as fh:
-                with TextIOWrapper(fh) as fhtext:
-                    reader = csv.reader(fhtext)
-                    headers = [col.strip() for col in next(reader)]
-                    for row in reader:
-                        if not len(row):
-                            continue
-                        if len(row) != len(headers):
-                            context.log.warning(
-                                "Skipping base data row with unexpected field count",
-                                expected=len(headers),
-                                actual=len(row),
-                                row=row[:2],
-                            )
-                            continue
-                        yield dict(zip(headers, row))
+            with archive.open(name, "r") as fh, TextIOWrapper(fh) as fhtext:
+                reader = csv.reader(fhtext)
+                headers = [col.strip() for col in next(reader)]
+                for row in reader:
+                    if not len(row):
+                        continue
+                    if len(row) != len(headers):
+                        context.log.warning(
+                            "Skipping base data row with unexpected field count",
+                            expected=len(headers),
+                            actual=len(row),
+                            row=row[:2],
+                        )
+                        continue
+                    yield dict(zip(headers, row))
 
 
 def parse_base_data(context: Context) -> set[str]:
@@ -235,9 +232,8 @@ def parse_base_data(context: Context) -> set[str]:
 
 
 def get_psc_data_url(context: Context) -> str:
-    doc = context.fetch_html(PSC_URL)
-    for link in doc.findall(".//a"):
-        url = urljoin(BASE_URL, link.get("href"))
+    doc = context.fetch_html(context.data_url, absolute_links=True)
+    for url in h.xpath_strings(doc, ".//a/@href"):
         if "persons-with-significant-control-snapshot" in url:
             return url
     raise RuntimeError("No PSC data URL found!")

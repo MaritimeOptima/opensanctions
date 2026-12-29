@@ -27,7 +27,8 @@ publisher:
   country: "us"
 tags:
   - list.sanction
-  - juris.us
+  - risk.terror
+  - publisher.mnfu
 url: https://www.state.gov/foreign-terrorist-organizations/
 data:
   url: https://www.state.gov/foreign-terrorist-organizations/

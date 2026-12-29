@@ -6,17 +6,25 @@ coverage:
   frequency: daily
   start: 2021-11-17
 deploy:
-  memory: "1000Mi"
-  memory_limit: "1500Mi"
+  memory: "1300Mi"
+  memory_limit: "3000Mi"
 load_statements: true
 ci_test: false
-summary: >
-  List of individuals and legal entities subject to restrictive measures.
+summary: >-
+  Personal sanctions on individuals and legal entities, enacted by presidential decree
 description: |
-  This dataset is derived from the State Register of Sanctions run by NSDC. The
-  published sanctions list is based on press statements by the security council.
+  Individuals and legal entities subject to personal sanctions under the Law of Ukraine
+  "On Sanctions" (No. 1644-VII). The National Security and Defense Council (NSDC) decides
+  on personal sanctions, and each decision takes effect once it is enacted by a decree of
+  the President of Ukraine. The measures are set per person in the decision, and can
+  include blocking of assets, restrictions on trade operations and the suspension of
+  licences.
+
+  The register also records sanctions with the status expired or excluded. The persons
+  concerned are included, but not marked as sanctioned.
 publisher:
-  name: National Security and Defense Council
+  name: Рада національної безпеки і оборони України
+  name_en: National Security and Defense Council of Ukraine
   acronym: NSDC
   description: >
     The National Security and Defense Council (Рада національної безпеки і оборони
@@ -32,6 +40,7 @@ data:
 tags:
   - list.sanction
   - target.ru
+  - sector.academic
 
 dates:
   formats: ["%d.%m.%Y"]
@@ -116,6 +125,7 @@ lookups:
           - "reg:cn_tr_hk"
           - "reg:number_nin"
           - "reg:oae_crn"
+          - "reg:gb_crn"  # UK Companies House company registration number
           - "reg:lu"
           - "reg:reg_edi"
           - "reg:reg_legal_cn"
@@ -674,6 +684,14 @@ lookups:
           - Pasargad Helicopter Hanger, Airside Area, Kish International Airport, Kish Island, 1968874511, Iran
           - Unit 17, 4th Floor, Mona Tower, Kish Island, Iran
           - Ground Floor, Kish International Exhibition Building, No. 0, Imam Khomeini Square, Airport Boulevard, Kish Airport
+      - match: "Російська Федерація, 665800, Іркутська обл., м. Ангарськ, квартал 7 (територія Перший промисловий масив), будова 22, оф. 10 (Российская Федерация, 665800, Иркутская обл., г. Ангарск, квартал 7 (территория Первый промышленный массив), строение 22, оф. 10)"
+        values:
+          - Російська Федерація, 665800, Іркутська обл., м. Ангарськ, квартал 7 (територія Перший промисловий масив), будова 22, оф. 10
+          - Российская Федерация, 665800, Иркутская обл., г. Ангарск, квартал 7 (территория Первый промышленный массив), строение 22, оф. 10
+      - match: "Російська Федерація, 665809, Іркутська обл., м. Ангарськ, квартал 7 (територія Перший промисловий масив), будова 22, оф. 20 (Российская Федерация, 665809, Иркутская обл., г. Ангарск, квартал 7 (территория Первый промышленный массив), строение 22, оф. 20)"
+        values:
+          - Російська Федерація, 665809, Іркутська обл., м. Ангарськ, квартал 7 (територія Перший промисловий масив), будова 22, оф. 20
+          - Российская Федерация, 665809, Иркутская обл., г. Ангарск, квартал 7 (территория Первый промышленный массив), строение 22, оф. 20
   type.name:
     options:
       - match: Федеральное государственное бюджетное военное образовательное учреждение высшего образования «Академия гражданской защиты Министерства Российской Федерации по делам гражданской обороны чрезвычайных ситуаций и ликвидации последствий стихийных бедствий»

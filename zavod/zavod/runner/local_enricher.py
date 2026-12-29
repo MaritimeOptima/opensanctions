@@ -1,22 +1,21 @@
 import logging
-from collections.abc import Generator, Iterator
-from followthemoney import registry, model
-from followthemoney.helpers import check_person_cutoff
+from collections.abc import Generator, Iterator, Sequence
 
-from nomenklatura.enrich.common import EnricherConfig
-from nomenklatura.enrich.common import EnrichmentException
-from nomenklatura.enrich.common import BaseEnricher
-from nomenklatura.matching import get_algorithm, EntityResolveRegression
-from nomenklatura.blocker.index import BlockingMatches, Index
-from nomenklatura.resolver import Identifier
+from followthemoney import model, registry
+from followthemoney.helpers import check_person_cutoff
 from nomenklatura import Judgement
+from nomenklatura.blocker.index import BlockingMatches, Index
 from nomenklatura.cache import Cache
+from nomenklatura.enrich.common import BaseEnricher, EnricherConfig, EnrichmentException
+from nomenklatura.matching import EntityResolveRegression, get_algorithm
+from nomenklatura.resolver import Identifier
 
 from zavod.archive import dataset_state_path
 from zavod.context import Context
-from zavod.integration.dedupe import get_dataset_linker
 from zavod.entity import Entity
-from zavod.meta import Dataset, get_multi_dataset, get_catalog
+from zavod.integration.dedupe import get_dataset_linker
+from zavod.meta import Dataset, get_catalog, get_multi_dataset
+from zavod.reset import reset_caches
 from zavod.runner.util import (
     check_publishability,
     emit_external_reference_stub,
@@ -25,8 +24,7 @@ from zavod.runner.util import (
     should_promote,
 )
 from zavod.runtime.manifest import Manifest
-from zavod.store import get_store, View
-from zavod.reset import reset_caches
+from zavod.store import View, get_store
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +63,6 @@ class LocalEnricher(BaseEnricher[Dataset]):
         self.target_store = get_store(
             Manifest.get_transient(target_dataset), target_linker
         )
-        self.target_store.sync()
         self.target_view = self.target_store.view(target_dataset)
         index_path = dataset_state_path(target_dataset.name) / "enrich-index"
         self._index = Index(
@@ -124,7 +121,7 @@ class LocalEnricher(BaseEnricher[Dataset]):
             yield proxy
 
     def _traverse_nested(
-        self, entity: Entity, path: list[str] = []
+        self, entity: Entity, path: Sequence[str] = ()
     ) -> Generator[Entity, None, None]:
         """Expand starting from a match, recursing to related non-edge entities"""
         assert entity.id is not None
@@ -223,12 +220,11 @@ def enrich(context: Context) -> None:
             "disconnected supporting entities."
         )
 
-    subject_store = get_store(Manifest.get_transient(scope), context.resolver)
     # Commit the resolver's load-time read (and the cache-table DDL) so no
-    # transaction is held open across the store sync and index build below; the
+    # transaction is held open across the store build and index build below; the
     # resolver is in-memory after the load.
     context.flush()
-    subject_store.sync()
+    subject_store = get_store(Manifest.get_transient(scope), context.resolver)
     # When topic-gated, read the subject store including external statements so
     # the analyzer's topic patches on ingested-but-untagged neighbours are
     # visible.
@@ -264,7 +260,7 @@ def enrich(context: Context) -> None:
                         enrich_topics,
                     )
             except EnrichmentException as exc:
-                context.log.error(f"Enrichment error {subject_entity!r}: {str(exc)}")
+                context.log.error(f"Enrichment error {subject_entity!r}: {exc!s}")
         context.log.info("Enrichment process complete.")
     finally:
         enricher.close()

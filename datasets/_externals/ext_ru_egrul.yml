@@ -11,12 +11,24 @@ exports:
   - statistics.json
   - entities.delta.json
 deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - ext_ru_egrul.yml
   premium: true
-  cpu: "2000m"
-  cpu_limit: "2000m"
-  memory: "12Gi"
-  memory_limit: "15Gi"
-  disk: "250Gi"
+  # Most of a c4-standard-16-lssd node's allocatable CPU and memory.
+  cpu: "15000m"
+  cpu_limit: "16000m"
+  compute_class: xlarge
+  memory: "51Gi"
+  memory_limit: "51Gi"
+  disk: "500Gi"
+  env:
+    # The target store's ID lookups while matching need the room. The subject
+    # store shares this limit but holds far less data, and the blocking index
+    # (index_options.memory) is open alongside both.
+    ZAVOD_STORE_DUCKDB_MEMORY: 36000
+    # A thread per core, but one for the Python side.
+    NOMENKLATURA_DUCKDB_THREADS: "15"
 load_statements: true
 summary: >-
   Companies database of the Russian Federation as maintained and published by
@@ -33,7 +45,7 @@ description: |
   2022-01-01. This is to compensate any information loss due to intra-war data
   removals, as the Government of the Russian Federation has [limited reporting duties for
   legal entities that are subject to foreign restrictive measures](http://publication.pravo.gov.ru/Document/View/0001202203180028?index=1).
-url: https://egrul.itsoft.ru/
+url: https://egrul.org/
 publisher:
   name: Федеральная Налоговая Служба
   name_en: Federal Taxation Service
@@ -75,8 +87,8 @@ inputs:
 config:
   index_options:
     max_candidates: 200
-    memory: 7000
-  threshold: 0.7
+    # Term weights need more memory the more DuckDB threads there are.
+    memory: 12000
   limit: 100
   algorithm: regression-v1
   topics:

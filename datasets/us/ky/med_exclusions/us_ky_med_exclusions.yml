@@ -46,8 +46,10 @@ description: |
    > reimbursement for providing Kentucky Medicaid services in any capacity,
    > even if they are not on the Kentucky Medicaid list.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Kentucky Department for Medicaid Services
   description: |

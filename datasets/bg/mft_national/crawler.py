@@ -9,13 +9,13 @@ from zavod.extract import zyte_api
 
 LOCAL_PATH = Path(__file__).parent
 PDF_URL = (
-    "https://www.dans.bg/upload/298/RESHENIE_265_na_MS_ot_23042003_g_za_priemane"
+    "https://www.dans.bg/upload/4449/RESHENIE_265_na_MS_ot_23042003_g_za_priemane"
     "_Spisyk_na_fiziceskite_lica_uridiceskite_lica_grupite_i_.pdf"
 )
 # SHA1 of the consolidated list PDF as last reviewed, with amendments through
-# State Gazette no. 47 of 30.05.2023. A copy of that version is committed next
+# State Gazette no. 70 of 20.08.2024. A copy of that version is committed next
 # to this crawler as dans_list.pdf; see the runbook comment in the yml.
-PDF_HASH = "c05bfa98aa2037403fe7d4eda60f8e784e8a9087"
+PDF_HASH = "74113e6a47f7c1ca003961d6aecc8493703551df"
 
 
 def crawl_row(context: Context, row: dict[str, str]) -> None:
@@ -47,11 +47,15 @@ def crawl_row(context: Context, row: dict[str, str]) -> None:
         context,
         entity,
         program_key="BG-MFT",
-        start_date=row.pop("Listed"),
         end_date=row.pop("Delisted"),
     )
+    h.apply_date(sanction, "listingDate", row.pop("Listed"))
+    h.apply_date(sanction, "modifiedAt", row.pop("Modified"))
     sanction.add("reason", reason, lang="bul")
     sanction.add("summary", row.pop("Gazette"), lang="bul")
+    h.finalize_sanction(
+        context, sanction, effective_on_listing=True, amendments_dated=True
+    )
     if h.is_active(sanction):
         entity.add("topics", "sanction")
     context.emit(sanction)

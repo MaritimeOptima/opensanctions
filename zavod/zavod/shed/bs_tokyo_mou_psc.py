@@ -14,10 +14,13 @@ This module is shared between two MoU crawlers:
 """
 
 import re
+
 from lxml import html
+from rigour.text import is_nullword
 from urllib3 import Retry
 
-from zavod import Context, helpers as h
+from zavod import Context
+from zavod import helpers as h
 
 
 def make_search_data(page: int, search_data: dict[str, str]) -> dict[str, str]:
@@ -58,7 +61,9 @@ def crawl_vessel_row(
     vessel.add("name", ship_name)
     vessel.add("imoNumber", imo)
     vessel.add("type", str_row.pop("type"))
-    vessel.add("callSign", str_row.pop("callsign"))
+    call_sign = str_row.pop("callsign")
+    if call_sign is not None and not is_nullword(call_sign, normalize=True):
+        vessel.add("callSign", call_sign)
     vessel.add("mmsi", str_row.pop("mmsi"))
     vessel.add("grossRegisteredTonnage", str_row.pop("tonnage"))
     vessel.add("deadweightTonnage", str_row.pop("deadweight"))
@@ -66,7 +71,9 @@ def crawl_vessel_row(
     h.apply_date(vessel, "buildDate", str_row.pop("dateofkeellaid", None))
     context.emit(vessel)
 
-    if captain := str_row.pop("name_of_ship_master", None):
+    captain = str_row.pop("name_of_ship_master", None)
+    # The source sometimes has placeholder punctuation such as "." as the name.
+    if captain and re.search(r"\w", captain):
         person = context.make("Person")
         person.id = context.make_id(captain, imo)
         person.add("name", captain)
@@ -170,8 +177,9 @@ def crawl_vessel_page(
                 err=str(err),
             )
             context.clear_url(getships_url, data=detail_data, method="POST")
-            # retry.increment will throw if we exhausted our retries
-            retry = retry.increment()
+            # increment() raises MaxRetryError once the retries are exhausted.
+            retry = retry.increment(url=getships_url, error=err)
+            retry.sleep()
 
     assert inspection_data["date"] is not None, "Inspection date is missing"
     vessel_id = crawl_vessel_row(context, ship_data, inspection_data["date"])
@@ -214,6 +222,9 @@ def crawl_psc_records(
             context.log.warn("Not enough shipuids found, double check the logic.")
         for shipuid in shipuids:
             crawl_vessel_page(context, str(shipuid), headers, getships_url)
+        # Commit the cache after each listing page, so the database transaction
+        # doesn't stay open for the whole crawl.
+        context.flush()
         # Extract total pages
         total_pages = parse_total_pages(doc)
         assert total_pages is not None, "Failed to parse total pages"

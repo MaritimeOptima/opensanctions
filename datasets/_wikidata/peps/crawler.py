@@ -3,16 +3,19 @@ from datetime import datetime
 from functools import lru_cache
 
 from nomenklatura.wikidata import WikidataClient
-from requests.exceptions import RequestException
 from rigour.ids.wikidata import is_qid
 from rigour.territories import get_territories
 from rigour.territories.territory import Territory
 from zavod.entity import Entity
 from zavod.shed.wikidata.client import WIKIDATA_QUERY_CACHE, create_wikidata_client
-from zavod.shed.wikidata.human import wikidata_basic_human
+from zavod.shed.wikidata.country import (
+    abolished_clause,
+    current_territory_qids,
+    is_abolished,
+)
+from zavod.shed.wikidata.human import fetch_human
 from zavod.shed.wikidata.igo import INTL_ORGS
 from zavod.shed.wikidata.position import (
-    POSITION_ABOLISHED_CUTOFF,
     position_holders,
     wikidata_occupancy,
     wikidata_position,
@@ -27,9 +30,7 @@ from zavod import Context
 # hierarchy is consulted only upward, via `Item.types`, when classifying each
 # candidate in `wikidata_position`.
 
-ABOLISHED_CLAUSE = """
-    OPTIONAL { ?position p:P576|p:P582 [ a wikibase:BestRank ; psv:P576|psv:P582 [ wikibase:timeValue ?abolished ] ] }
-"""
+ABOLISHED_CLAUSE = abolished_clause("position")
 POSITION_CACHE_SIZE = 250_000
 
 
@@ -52,12 +53,22 @@ def collect_positions(context: Context, client: WikidataClient, query: str) -> s
         position_qid = bind.plain("position")
         if position_qid is None or not is_qid(position_qid):
             continue
-        date_abolished = bind.plain("abolished")
-        if date_abolished is not None and date_abolished < POSITION_ABOLISHED_CUTOFF:
+        if is_abolished(bind.plain("abolished")):
             context.log.debug(f"Skipping abolished position: {position_qid}")
             continue
         positions.add(position_qid)
     return positions
+
+
+def collect_qid_positions(
+    context: Context, client: WikidataClient, qid: str, query: str
+) -> set[str]:
+    """Collect one QID's positions, logging a failed query instead of raising."""
+    try:
+        return collect_positions(context, client, query)
+    except Exception as exc:  # noqa: BLE001
+        context.log.warning("Position discovery query failed", qid=qid, error=str(exc))
+        return set()
 
 
 def query_usage_positions(
@@ -67,16 +78,14 @@ def query_usage_positions(
     or country (P17): they either have a human holder (P39 inverse) or name an
     officeholder themselves (P1308).
 
-    All the territory's QIDs are swept, not just the primary one: aliases cover
-    entities like the Russia/Belarus Union State (an alias of `ru`), whose organ
-    positions would otherwise be invisible to jurisdiction-based discovery.
+    Alternate QIDs count too, e.g. the Russia/Belarus Union State under `ru`.
 
     One query per QID: batching them into a single `VALUES` block makes the
     query planner give up on large territories — the six QIDs of `gb` together
     exceed the query service's own execution limit, while each on its own is
     comfortably inside it."""
     positions: set[str] = set()
-    for qid in sorted(territory.qids):
+    for qid in current_territory_qids(client, territory):
         query = f"""
         SELECT DISTINCT ?position ?abolished WHERE {{
             ?position wdt:P1001|wdt:P17 wd:{qid} .
@@ -85,7 +94,7 @@ def query_usage_positions(
             {ABOLISHED_CLAUSE}
         }}
         """
-        positions.update(collect_positions(context, client, query))
+        positions.update(collect_qid_positions(context, client, qid, query))
     return positions
 
 
@@ -94,17 +103,21 @@ def query_occupation_positions(
 ) -> set[str]:
     """Positions held by politicians, diplomats and judges who are citizens of
     the country. This catches positions with no country/jurisdiction statement
-    of their own, including diplomatic postings and foreign or IGO offices."""
-    query = f"""
-    SELECT DISTINCT ?position ?abolished WHERE {{
-        ?holder wdt:P39 ?position .
-        ?holder wdt:P27 wd:{territory.qid} .
-        ?holder wdt:P106 ?occupation .
-        VALUES ?occupation {{ wd:Q82955 wd:Q193391 wd:Q16533 }}
-        {ABOLISHED_CLAUSE}
-    }}
-    """
-    return collect_positions(context, client, query)
+    of their own, including diplomatic postings and foreign or IGO offices.
+    Alternate QIDs count too, e.g. citizenship recorded as Netherlands Q55."""
+    positions: set[str] = set()
+    for qid in current_territory_qids(client, territory):
+        query = f"""
+        SELECT DISTINCT ?position ?abolished WHERE {{
+            ?holder wdt:P39 ?position .
+            ?holder wdt:P27 wd:{qid} .
+            ?holder wdt:P106 ?occupation .
+            VALUES ?occupation {{ wd:Q82955 wd:Q193391 wd:Q16533 }}
+            {ABOLISHED_CLAUSE}
+        }}
+        """
+        positions.update(collect_qid_positions(context, client, qid, query))
+    return positions
 
 
 def query_igo_positions(context: Context, client: WikidataClient) -> set[str]:
@@ -191,15 +204,10 @@ def crawl_person(
     occupied_positions: set[str] = set()
     if not is_qid(person_qid):
         return occupied_positions
-    item = client.fetch_item(person_qid, modified_at=modified_at)
-    if item is None:
+    fetched = fetch_human(context, client, person_qid, modified_at=modified_at)
+    if fetched is None:
         return occupied_positions
-    if item.id != person_qid:
-        context.resolver.rename_node(person_qid, item.id)
-        context.flush()
-    entity = wikidata_basic_human(context, client, item)
-    if entity is None:
-        return occupied_positions
+    item, entity = fetched
 
     for claim in item.claims:
         if claim.property != "P39" or claim.qid is None:
@@ -259,16 +267,7 @@ def crawl(context: Context) -> None:
         if position is None:
             continue
         context.log.info(f"Position [{position.id}]: {position.caption}")
-        try:
-            holders = position_holders(client, position_item)
-        except RequestException as exc:
-            # Holders are re-queried on the next crawl
-            context.log.warning(
-                "Position holder query failed",
-                position=position_qid,
-                error=str(exc),
-            )
-            continue
+        holders = position_holders(client, position_item)
         for person_qid, modified_at in holders.items():
             if person_qid in done_persons:
                 continue

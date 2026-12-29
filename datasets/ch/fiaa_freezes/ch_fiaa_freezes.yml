@@ -7,7 +7,7 @@ coverage:
 deploy:
   schedule: "45 7 * * *"
 manual_check:
-  last_checked: "2026-07-30"
+  last_checked: "2026-11-01"
   interval: 90
   message: >-
     The Fedlex monitor in this crawler catches amendments to the known freeze
@@ -77,8 +77,7 @@ dates:
 tags:
   - list.sanction
   - risk.klepto
-  - juris.ch
-  - issuer.west
+  - publisher.mnfu
 
 assertions:
   min:
@@ -99,8 +98,11 @@ config:
     #    eli-<eli-with-dashes>-<yyyymmdd>-de-xml.xml.
     # 2. For each newly listed person, append one freezes.csv row: names and
     #    the German description verbatim from the annex (variants set in
-    #    italics become aliases), Listed set to the version date, and the
-    #    version_url as Source URL.
+    #    italics become aliases), Listed set to the version date, Listing
+    #    date to the publication date of the amending act in the AS, and the
+    #    version_url as Source URL. If the version changes an existing
+    #    person's entry, update the row, set its Modified to the version
+    #    date and its Source URL to the version_url.
     # 3. For a removed person, set the row's Delisted to the version date
     #    instead of deleting the row.
     # 4. Versions that only extend the ordinance's validity leave the annex
@@ -164,3 +166,4 @@ config:
         in_force: true
         reviewed_versions:
           - "2026-01-05"
+          - "2026-10-16"

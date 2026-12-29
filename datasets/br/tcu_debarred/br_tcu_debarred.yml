@@ -11,6 +11,9 @@ description: |
   The TCU compiles a list of those declared debarred from participating in federal public
   administration tenders, under the terms of art. 46 of the Organic Law of the Court (Law 8.443/92).
   Processes that are ongoing or whose decisions have not become final are not considered.
+tags:
+  - list.debarment
+  - risk.misconduct
 publisher:
   name: Tribunal de Contas da União
   name_en: Federal Court of Accounts of Brazil
@@ -19,10 +22,12 @@ publisher:
   url: https://portal.tcu.gov.br/inicio/
   official: true
   country: "br"
-url: "https://contas.tcu.gov.br/ords/f?p=704144:2:113816859035213::NO:2::"
+url: https://certidoes.apps.tcu.gov.br/lista-inidoneos
 data:
-  url: https://contas.tcu.gov.br/ords/condenacao/consulta/inidoneos
+  url: https://certidoes.apps.tcu.gov.br/api/publico/responsaveis-inidoneos-com-paginacao
   format: JSON
+dates:
+  formats: ["%d/%m/%Y"]
 
 assertions:
   min:

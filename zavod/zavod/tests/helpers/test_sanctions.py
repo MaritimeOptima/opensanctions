@@ -1,11 +1,20 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 import structlog
+from sqlalchemy import select
 
 from zavod import Entity, settings
 from zavod.context import Context
-from zavod.helpers.sanctions import make_risk, make_sanction, is_active
+from zavod.constants import ORIGIN_INFERRED, ORIGIN_OBSERVED
+from zavod.stateful.model import observation_table
+from zavod.stateful.observations import _load_baseline
+from zavod.helpers.sanctions import (
+    finalize_sanction,
+    make_risk,
+    make_sanction,
+    is_active,
+)
 
 
 def test_sanctions_helper(vcontext: Context):
@@ -86,6 +95,164 @@ def test_sanctions_status_agrees_with_is_active(vcontext: Context):
     )
     assert not is_active(sanction)
     assert sanction.get("status") == ["inactive"]
+
+
+def test_finalize_sanction_effective_on_listing(vcontext: Context):
+    person = vcontext.make("Person")
+    person.id = "jeff"
+
+    sanction = make_sanction(vcontext, person)
+    sanction.add("listingDate", "2021-03-01", origin=ORIGIN_INFERRED)
+    finalize_sanction(vcontext, sanction, effective_on_listing=True)
+    assert sanction.get("startDate") == ["2021-03-01"]
+    (stmt,) = sanction.get_statements("startDate")
+    assert stmt.origin == ORIGIN_INFERRED
+
+    sanction = make_sanction(vcontext, person, key="b")
+    sanction.add("startDate", "2021-03-01")
+    finalize_sanction(vcontext, sanction, effective_on_listing=True)
+    assert sanction.get("listingDate") == ["2021-03-01"]
+
+    sanction = make_sanction(vcontext, person, key="c")
+    sanction.add("listingDate", ["2022-05-01", "2021-03-01", "2023"])
+    finalize_sanction(vcontext, sanction, effective_on_listing=True)
+    assert sanction.get("startDate") == ["2021-03-01"]
+
+    # Both given by the source: left as they are.
+    sanction = make_sanction(vcontext, person, key="d")
+    sanction.add("listingDate", "2021-03-01")
+    sanction.add("startDate", "2021-03-05")
+    finalize_sanction(vcontext, sanction, effective_on_listing=True)
+    assert sanction.get("listingDate") == ["2021-03-01"]
+    assert sanction.get("startDate") == ["2021-03-05"]
+
+
+def test_finalize_sanction_amendments_dated(vcontext: Context):
+    person = vcontext.make("Person")
+    person.id = "jeff"
+
+    sanction = make_sanction(vcontext, person)
+    sanction.add("listingDate", ["2022-05-01", "2021-03-01"], origin=ORIGIN_INFERRED)
+    sanction.add("startDate", "2020-01-01")
+    finalize_sanction(vcontext, sanction, amendments_dated=True)
+    assert sanction.get("modifiedAt") == ["2022-05-01"]
+    (stmt,) = sanction.get_statements("modifiedAt")
+    assert stmt.origin == ORIGIN_INFERRED
+
+    sanction = make_sanction(vcontext, person, key="b")
+    sanction.add("startDate", ["2021-03-05", "2021-03-01"])
+    finalize_sanction(vcontext, sanction, amendments_dated=True)
+    assert sanction.get("modifiedAt") == ["2021-03-05"]
+
+    # Dated by the source: left as it is.
+    sanction = make_sanction(vcontext, person, key="c")
+    sanction.add("listingDate", "2021-03-01")
+    sanction.add("modifiedAt", "2024-06-01")
+    finalize_sanction(vcontext, sanction, amendments_dated=True)
+    assert sanction.get("modifiedAt") == ["2024-06-01"]
+
+    # A start date copied to listingDate counts as the listing.
+    sanction = make_sanction(vcontext, person, key="d")
+    sanction.add("startDate", "2021-03-01")
+    finalize_sanction(
+        vcontext, sanction, effective_on_listing=True, amendments_dated=True
+    )
+    assert sanction.get("modifiedAt") == ["2021-03-01"]
+
+    # No dates at all: nothing to fill from.
+    sanction = make_sanction(vcontext, person, key="e")
+    finalize_sanction(vcontext, sanction, amendments_dated=True)
+    assert sanction.get("modifiedAt") == []
+
+
+def test_finalize_sanction_observe(vcontext: Context, zavod_db):
+    person = vcontext.make("Person")
+    person.id = "jeff"
+    run_date = settings.RUN_TIME.date().isoformat()
+
+    # The first observation of the dataset is its baseline: nothing is dated.
+    sanction = make_sanction(vcontext, person, key="a")
+    finalize_sanction(vcontext, sanction, key="K0", checksum="x")
+    assert sanction.get("listingDate") == []
+    assert sanction.get("modifiedAt") == []
+
+    # Records after the baseline are dated with their first sighting.
+    baseline = select(observation_table).where(observation_table.c.key == "")
+    vcontext.db.execute(
+        observation_table.update()
+        .where(observation_table.c.key == "")
+        .values(first_seen=datetime(2020, 1, 1), last_seen=datetime(2020, 1, 1))
+    )
+    _load_baseline.cache_clear()
+    sanction = make_sanction(vcontext, person, key="c")
+    finalize_sanction(vcontext, sanction, key="K1", checksum="x")
+    assert sanction.get("listingDate") == [run_date]
+    assert sanction.get("modifiedAt") == [run_date]
+    (stmt,) = sanction.get_statements("modifiedAt")
+    assert stmt.origin == ORIGIN_OBSERVED
+    keys = select(observation_table.c.key, observation_table.c.checksum)
+    rows = vcontext.db.execute(keys.where(observation_table.c.key == "K1")).fetchall()
+    assert {tuple(r) for r in rows} == {("K1", ""), ("K1", "x")}
+    assert len(vcontext.db.execute(baseline).fetchall()) == 1
+
+    # Source dates win over observed ones.
+    sanction = make_sanction(vcontext, person, key="d")
+    sanction.add("listingDate", "2021-03-01")
+    sanction.add("modifiedAt", "2022-03-01")
+    finalize_sanction(vcontext, sanction, key="K2", checksum="x")
+    assert sanction.get("listingDate") == ["2021-03-01"]
+    assert sanction.get("modifiedAt") == ["2022-03-01"]
+
+    # Without a checksum, only the listing is observed.
+    sanction = make_sanction(vcontext, person, key="e")
+    finalize_sanction(vcontext, sanction, key="K3")
+    assert sanction.get("listingDate") == [run_date]
+    assert sanction.get("modifiedAt") == []
+
+    with pytest.raises(AssertionError):
+        finalize_sanction(vcontext, sanction, checksum="x")
+
+
+def test_finalize_sanction_latest_modified(vcontext: Context):
+    person = vcontext.make("Person")
+    person.id = "jeff"
+
+    sanction = make_sanction(vcontext, person)
+    sanction.add("modifiedAt", "2023-01-05", origin=ORIGIN_INFERRED)
+    sanction.add("modifiedAt", ["2021-03-01", "2022-07-10"])
+    finalize_sanction(vcontext, sanction)
+    (stmt,) = sanction.get_statements("modifiedAt")
+    assert stmt.value == "2023-01-05"
+    assert stmt.origin == ORIGIN_INFERRED
+
+
+def test_finalize_sanction_defaults(vcontext: Context):
+    person = vcontext.make("Person")
+    person.id = "jeff"
+
+    sanction = make_sanction(vcontext, person)
+    sanction.add("listingDate", "2021-03-01")
+    finalize_sanction(vcontext, sanction)
+    assert sanction.get("startDate") == []
+    assert sanction.get("modifiedAt") == []
+    assert sanction.get("status") == []
+
+    # Status derived from an end date applied after make_sanction.
+    past_end = (settings.RUN_TIME - timedelta(days=10)).date().isoformat()
+    sanction = make_sanction(vcontext, person, key="b")
+    sanction.add("endDate", past_end)
+    finalize_sanction(vcontext, sanction)
+    assert sanction.get("status") == ["inactive"]
+
+    # A status set by the crawler is kept.
+    sanction = make_sanction(vcontext, person, key="c")
+    sanction.add("endDate", past_end)
+    sanction.add("status", "suspended")
+    finalize_sanction(vcontext, sanction)
+    assert sanction.get("status") == ["suspended"]
+
+    with pytest.raises(AssertionError):
+        finalize_sanction(vcontext, person)
 
 
 def test_sanctions_unparseable_end_date_raises(vcontext: Context):

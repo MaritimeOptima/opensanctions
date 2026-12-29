@@ -16,6 +16,9 @@ description: |
     - The website address, (generalized) email address or name of the malicious actor
     - The product category concerned or the reason for blacklisting
     - The date on which the site/actor was published on the blacklists
+tags:
+  - list.watch
+  - risk.unlicensed
 publisher:
   name: Autorité des marchés financiers
   name_en: Financial Markets Authority
@@ -30,8 +33,8 @@ publisher:
   country: "fr"
 url: "https://www.data.gouv.fr/fr/datasets/listes-noires-des-entites-non-autorisees-a-proposer-des-produits-ou-services-financiers-en-france/"
 data:
-  url: https://www.data.gouv.fr/fr/datasets/listes-noires-des-entites-non-autorisees-a-proposer-des-produits-ou-services-financiers-en-france/
-  format: HTML
+  url: https://www.data.gouv.fr/api/1/datasets/listes-noires-des-entites-non-autorisees-a-proposer-des-produits-ou-services-financiers-en-france/
+  format: JSON
 
 assertions:
   min:

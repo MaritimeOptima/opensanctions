@@ -11,6 +11,9 @@ exports:
   - statistics.json
   - entities.delta.json
 deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - ext_md_companies.yml
   cpu: "2000m"
   memory: "8000Mi"
   disk: "100Gi"
@@ -19,7 +22,7 @@ ci_test: false
 summary: >-
   Entities registered in the Republic of Moldova, including both companies and
   non-profit organizations, which match or are related to entities in the OpenSanctions database.
-url: https://date.gov.md/ckan/ro/dataset/11736-date-din-registrul-de-stat-al-unitatilor-de-drept-privind-intreprinderile-inregistrate-in-repu
+url: https://www.asp.gov.md/ro/date-deschise/date-statistice/company
 publisher:
   name: Agenția Servicii Publice
   name_en: Public Services Agency
@@ -55,7 +58,6 @@ config:
   topic_gated: true
   index_options:
     memory: 3000
-  threshold: 0.7
   algorithm: regression-v1
   topics:
     - role.pep

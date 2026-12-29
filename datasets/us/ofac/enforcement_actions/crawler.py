@@ -1,9 +1,10 @@
 from datetime import date
 from typing import Literal
+from urllib.parse import urljoin
 
 from pydantic import BaseModel, Field
 from zavod.entity import Entity
-from zavod.extract.llm import DEFAULT_MODEL, run_typed_text_prompt
+from zavod.extract.llm import run_typed_text_prompt
 from zavod.stateful.review import (
     HtmlSourceValue,
     assert_all_accepted,
@@ -13,9 +14,8 @@ from zavod.stateful.review import (
 from zavod import Context
 from zavod import helpers as h
 
-NAME_XPATH = "//span[@class='treas-page-title']/text()"
-CONTENT_XPATH = "//div[@id='block-ofac-content']//div[@class='content']"
-DATE_XPATH = "//div[@id='block-ofac-content']//div[@class='field__item']/text()"
+LLM_MODEL = "openai:gpt-6.1-sol"
+
 # Notices issued before 5 July 2016 are PDFs
 MAX_AGE_DAYS = (date.today() - date(2016, 7, 8)).days
 
@@ -119,9 +119,16 @@ def crawl_enforcement_action(context: Context, url: str) -> None:
     article_el = context.fetch_html(url, cache_days=7, absolute_links=True)
     if article_el is None:
         return
-    article_name = h.xpath_strings(article_el, NAME_XPATH)[0]
-    article_element = h.xpath_element(article_el, CONTENT_XPATH)
-    date = h.xpath_strings(article_el, DATE_XPATH)[0]
+    article_name = h.xpath_strings(
+        article_el, "//span[@class='treas-page-title']/text()"
+    )[0]
+    article_element = h.xpath_element(
+        article_el, "//div[@id='block-ofac-content']//div[@class='content']"
+    )
+    date = h.xpath_strings(
+        article_el,
+        "//div[@id='block-ofac-content']//div[contains(@class, 'field--name-field-release-date')]//time/text()",
+    )[0]
 
     source_value = HtmlSourceValue(
         key_parts=url,
@@ -130,13 +137,13 @@ def crawl_enforcement_action(context: Context, url: str) -> None:
         url=url,
     )
     prompt_result = run_typed_text_prompt(
-        context, PROMPT, source_value.value_string, Defendants
+        context, PROMPT, source_value.value_string, Defendants, model=LLM_MODEL
     )
     review = review_extraction(
         context,
         source_value=source_value,
         original_extraction=prompt_result,
-        origin=DEFAULT_MODEL,
+        origin=LLM_MODEL,
     )
 
     if not review.accepted:
@@ -155,7 +162,7 @@ def crawl_enforcement_action(context: Context, url: str) -> None:
         entity.add("topics", "reg.action")
 
         # We use the date as a key to make sure notices about separate actions are separate sanction entities
-        sanction = h.make_sanction(context, entity, date)
+        sanction = h.make_sanction(context, entity, key=date)
         h.apply_date(sanction, "date", date)
         sanction.set("sourceUrl", url)
         sanction.add("sourceUrl", item.pdf_url, origin=review.origin)
@@ -180,47 +187,24 @@ def crawl_enforcement_action(context: Context, url: str) -> None:
 
 
 def crawl(context: Context) -> None:
-    page = 0
-    within_age_limit = True
-    while within_age_limit:
-        base_url = (
-            f"https://ofac.treasury.gov/recent-actions/enforcement-actions?page={page}"
-        )
-        context.log.info("Crawling index page", url=base_url)
-        doc = context.fetch_html(base_url, absolute_links=True)
-        links = h.xpath_strings(
-            doc,
-            "//div[@class='view-content']//a[contains(@href, 'recent-actions') and not(contains(@href, 'enforcement-actions'))]/@href",
-        )
-        if not links:
-            break
-        search_results = h.xpath_elements(
-            doc, ".//div[contains(@class, 'search-result')]"
-        )
-        for result in search_results:
-            enforcement_date = h.xpath_strings(
-                result,
-                ".//div[contains(@class,'margin-top-1') and contains(., 'Enforcement Actions')]/text()[normalize-space()]",
+    actions = context.fetch_json(
+        urljoin(context.data_url, "/recent-actions/index.json"), cache_days=1
+    )
+    for action in actions:
+        if action["category"] != "enforcement-actions":
+            continue
+        if not h.within_max_age(context, action["date"], MAX_AGE_DAYS):
+            continue
+        # Review keys and sourceUrl values use the URL without a trailing slash.
+        link = urljoin(context.data_url, action["url"]).rstrip("/")
+        # Skip one known duplicate case of "https://ofac.treasury.gov/recent-actions/20181127_33" under /recent-issues.
+        # For any other "recent-issues" links, log a warning so we can review them later.
+        if link == "https://ofac.treasury.gov/recent-issues/20181127_33":
+            continue
+        if "recent-issues" in link:
+            context.log.warning(
+                f"Double check recent-issues link for possible duplicates: {link}"
             )
-            assert len(enforcement_date) == 1, "Expected exactly one enforcement date"
-            clean_date = enforcement_date[0].strip().removesuffix(" -")
-            if not h.within_max_age(context, clean_date, MAX_AGE_DAYS):
-                within_age_limit = False
-                break
-            link = h.xpath_strings(
-                result,
-                ".//a[contains(@href, 'recent-actions') or contains(@href, 'recent-issues') and not(contains(@href, 'enforcement-actions'))]/@href",
-            )[0]
-            # Extract the first link to the enforcement action (or "recent-issues").
-            # Skip one known duplicate case of "https://ofac.treasury.gov/recent-actions/20181127_33" under /recent-issues.
-            # For any other "recent-issues" links, log a warning so we can review them later.
-            if link == "https://ofac.treasury.gov/recent-issues/20181127_33":
-                continue
-            if "recent-issues" in link:
-                context.log.warn(
-                    f"Double check recent-issues link for possible duplicates: {link}"
-                )
-            crawl_enforcement_action(context, link)
-        page += 1
+        crawl_enforcement_action(context, link)
 
     assert_all_accepted(context)

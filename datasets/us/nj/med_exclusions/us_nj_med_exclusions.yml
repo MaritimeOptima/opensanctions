@@ -1,7 +1,6 @@
 title: US New Jersey Ineligible Medicaid Providers
 entry_point: crawler.py
 prefix: us-mednj
-ci_test: false  # The source blocks direct requests and is fetched through Zyte.
 coverage:
   schedule: "27 4 1,15 * *"
   start: "2024-11-07"
@@ -23,8 +22,10 @@ description: |
   [Medical Debarment Search](https://www.nj.gov/treasury/revenue/debarment/debarsearch-medical.shtml)
   tool at the New Jersey Treasury.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: New Jersey Office of the State Comptroller
   description: >

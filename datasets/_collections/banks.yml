@@ -4,7 +4,10 @@ coverage:
   start: "2024-11-13"
   frequency: monthly
 deploy:
-  memory: "1500Mi"
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - banks.yml
+  memory: "3000Mi"
 ci_test: false
 summary: >
   Reference data on banks and financial services companies

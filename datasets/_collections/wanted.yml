@@ -5,7 +5,11 @@ coverage:
   start: "2021-09-01"
   frequency: daily
 deploy:
-  memory: "1500Mi"
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - wanted.yml
+  memory: "2304Mi"
+  memory_limit: "2304Mi"
 summary: >
   All wanted individuals from national or international lists of wanted persons.
 description: |
@@ -16,6 +20,7 @@ children:
   - eu_europol_wanted
   - gb_nca_most_wanted
   - hk_icac_wanted
+  - in_nia_wanted
   - interpol_red_notices
   - nl_most_wanted
   - ph_most_wanted

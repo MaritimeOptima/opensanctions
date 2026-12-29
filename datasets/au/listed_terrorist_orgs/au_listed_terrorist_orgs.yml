@@ -38,9 +38,9 @@ dates:
   formats: ["%d %B %Y", "%B %Y"]
 
 tags:
-  - list.terror
-  - target.global
-  - issuer.au
+  - list.sanction
+  - risk.terror
+  - publisher.mnfu
 
 assertions:
   min:

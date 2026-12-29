@@ -32,8 +32,6 @@ data:
   url: http://en.kremlin.ru/catalog/persons
   format: HTML
   lang: eng
-tags:
-  - target.ru
 
 assertions:
   min:
@@ -65,6 +63,7 @@ lookups:
           - "374"
           - "380"
           - "450"
+          - "597"
           - "651"
         value: true
   details:

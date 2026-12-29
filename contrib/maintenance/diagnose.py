@@ -13,7 +13,7 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -67,8 +67,10 @@ def _verdict_section(
         return [
             f"# {name} — NOT IN THE PRODUCTION ARCHIVE",
             "",
-            "No versions.json found — the dataset has never been deployed "
-            "(or the name is misspelled). Remote sections are skipped.",
+            (
+                "No versions.json found — the dataset has never been deployed "
+                "(or the name is misspelled). Remote sections are skipped."
+            ),
         ]
 
     lines: list[str] = []
@@ -114,7 +116,7 @@ def _verdict_section(
     stale_after = STALE_AFTER.get(frequency or "")
     latest_ts = version_timestamp(versions.latest)
     if stale_after is not None and latest_ts is not None:
-        age = datetime.now(timezone.utc) - latest_ts
+        age = datetime.now(UTC) - latest_ts
         if age > stale_after:
             lines.append("")
             lines.append(
@@ -136,8 +138,9 @@ def _files_section(
         try:
             if "zyte" in Path(code_path).read_text():
                 lines.append(
-                    "- Uses **Zyte** — production fetches route through the Zyte API; "
-                    "local/CI fetch behaviour differs and CI has no API key."
+                    "- Uses **Zyte** — some, if not all, production fetches route through the Zyte API. "
+                    "Make those same requests through Zyte too, as described under "
+                    "Fetching the source."
                 )
         except OSError:
             pass
@@ -337,8 +340,10 @@ def _assertions_section(
         ]
 
     lines = [
-        f"## Assertions vs statistics of the last successful run "
-        f"({versions.last_successful})",
+        (
+            "## Assertions vs statistics of the last successful run "
+            f"({versions.last_successful})"
+        ),
         "",
         "| metric | key | bound | threshold | last-good value | status |",
         "|---|---|---|---|---|---|",
@@ -376,6 +381,7 @@ def _history_section(yaml_path: str) -> list[str]:
             text=True,
             timeout=10,
             cwd=repo_path,
+            check=False,
         )
         if shallow.stdout.strip() == "true":
             return [
@@ -398,6 +404,7 @@ def _history_section(yaml_path: str) -> list[str]:
             text=True,
             timeout=10,
             cwd=repo_path,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return []

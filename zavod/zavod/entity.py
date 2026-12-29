@@ -1,13 +1,13 @@
 from typing import Any, Self
-from followthemoney import model
+
+from followthemoney import Property, Schema, Statement, StatementEntity, model, registry
 from followthemoney.exc import InvalidData, InvalidModel
 from followthemoney.util import gettext
-from followthemoney import registry, Schema, Property, StatementEntity, Statement
 from followthemoney.value import string_list
 from nomenklatura.store import View
 
-from zavod.meta import Dataset
 from zavod.logs import get_logger
+from zavod.meta import Dataset
 from zavod.runtime.cleaning import value_clean
 
 log = get_logger(__name__)
@@ -18,7 +18,7 @@ class Entity(StatementEntity):
 
     Add utility methods to the [EntityProxy](https://followthemoney.tech/python/entity/#followthemoney.proxy.EntityProxy) for
     extracting data from sanctions lists and for auditing parsing errors to structured logging.
-    """  # noqa
+    """
 
     def __init__(self, dataset: Dataset, data: dict[str, Any], cleaned: bool = True):
         super().__init__(dataset, data, cleaned=cleaned)
@@ -155,6 +155,29 @@ class Entity(StatementEntity):
             external=stmt.external,
             cleaned=True,
         )
+
+    def clone_without_statements(self, removed: dict[str, set[Statement]]) -> Self:
+        """Return a copy of this entity without the given statements, keyed by
+        property.
+
+        The copy keeps the entity's ID, schema, dataset, last change and
+        referents. This is useful when you need to mutate an entity without
+        affecting another instance of the same entity.
+
+        Statement objects are shared to minimise memory impact."""
+        # Caption must be recalculated in the cloned entity.
+        data = {
+            "schema": self.schema.name,
+            "id": self.id,
+            "last_change": self.last_change,
+        }
+        cloned = type(self)(self.dataset, data)
+        cloned.extra_referents = set(self.extra_referents)
+        cloned._statements = {
+            prop: stmts - removed.get(prop, set())
+            for prop, stmts in self._statements.items()
+        }
+        return cloned
 
     def add_schema(self, schema: str | Schema) -> None:
         """Try to apply the given schema to the current entity, making it more

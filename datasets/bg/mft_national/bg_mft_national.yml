@@ -7,7 +7,7 @@ coverage:
 deploy:
   schedule: "15 7 * * *"
 manual_check:
-  last_checked: "2026-08-10"
+  last_checked: "2026-12-01"
   interval: 90
   message: >-
     The PDF hash monitor in this crawler catches amendments to the
@@ -65,7 +65,8 @@ dates:
   formats: ["%d.%m.%Y"]
 tags:
   - list.sanction
-  - juris.bg
+  - publisher.mnfu
+  - risk.terror
 
 assertions:
   min:
@@ -108,7 +109,9 @@ config:
   #    verbatim from the decision (Bulgarian in "Name BG", a Latin name only
   #    if the decision gives one), Gazette set to the amendment's State
   #    Gazette reference (e.g. "ДВ, бр. 73 от 2022 г.") and Listed to that
-  #    issue's publication date.
+  #    issue's publication date. If an amendment changes an existing
+  #    person's entry, set that row's Modified to the amending issue's
+  #    publication date.
   # 3. For a removal, set the row's Delisted date instead of deleting the
   #    row. Amendments to sections I and II need no CSV change — those
   #    sections are out of scope — but note them in the commit message.

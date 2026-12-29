@@ -7,7 +7,7 @@ coverage:
 deploy:
   schedule: "30 7 * * *"
 manual_check:
-  last_checked: "2026-07-27"
+  last_checked: "2026-11-01"
   interval: 90
   message: >-
     The eCFR monitor in this crawler catches amendments to 15 CFR 744.22 itself.
@@ -56,8 +56,8 @@ dates:
   formats: ["%Y-%m-%d"]
 tags:
   - list.export
-  - juris.us
-  - issuer.west
+  - publisher.mnfu
+  - sector.defense
 
 assertions:
   min:
@@ -74,13 +74,18 @@ config:
     # 1. Fetch the warning's text_api_url (the eCFR full-text API for the new
     #    amendment date) and diff paragraph (f)(2) against mieu.csv.
     # 2. For each newly named organization, append one mieu.csv row: the name
-    #    verbatim from the regulation (acronym in Alias), Date set to the
-    #    effective date of the Federal Register rule that made the amendment,
-    #    and that rule's federalregister.gov URL as Source URL. Find the rule
+    #    verbatim from the regulation (acronym in Alias), Listing date set to
+    #    the publication date and Date to the effective date of the Federal
+    #    Register rule that made the amendment, and that rule's
+    #    federalregister.gov URL as Source URL. Find the rule
     #    via https://www.federalregister.gov/api/v1/documents.json with
     #    conditions[cfr][title]=15&conditions[cfr][part]=744 and the
     #    publication date near the amendment date.
     # 3. For a removal, set the row's End date instead of deleting the row.
+    #    Set it to the effective date of the removing rule, and append that
+    #    rule's federalregister.gov URL to Source URL, separated by ";".
+    #    For a removal or any other change to an existing row (e.g. a renamed
+    #    organization), set its Modified date to the rule's publication date.
     # 4. Append the amendment date to reviewed_versions below with a comment
     #    saying what the amendment changed. This mutes the warning.
     # 5. If the crawler warns that the section was redesignated or removed
@@ -106,3 +111,7 @@ config:
       # wherever located and made (f)(2) an exhaustive listing for countries
       # other than those named; no new organizations named.
       - "2022-09-16"
+      # 91 FR 80862: removed Syria (Military Intelligence Service) from
+      # (f)(2) as part of revising Syria's Country Group status, effective
+      # 2026-12-08.
+      - "2026-12-10"

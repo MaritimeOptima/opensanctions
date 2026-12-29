@@ -1,5 +1,5 @@
 from rigour.mime.types import XLSX
-from openpyxl import load_workbook
+from python_calamine import CalamineWorkbook
 
 from zavod import Context
 from zavod.extract import zyte_api
@@ -41,15 +41,8 @@ def crawl_item(row: dict[str, str | None], context: Context) -> None:
 
 
 def crawl(context: Context) -> None:
-    # The publisher varies the capitalisation of the upload file name
-    # (Sanction-List-... vs sanction-list-...), so match case-insensitively.
-    href_lower = (
-        "translate(@href, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')"
-    )
-    excel_xpath = (
-        f".//a[contains({href_lower}, 'sanction-list')"
-        f" and contains({href_lower}, '.xlsx')]/@href"
-    )
+    # The page also links to re-uploaded copies of the list from other paragraphs.
+    excel_xpath = ".//a[contains(text(), 'View List of Terminations')]/@href"
     landing_page = zyte_api.fetch_html(
         context,
         context.data_url,
@@ -61,11 +54,7 @@ def crawl(context: Context) -> None:
         context, "source.xlsx", excel_url, expected_media_type=XLSX, geolocation="US"
     )
     context.export_resource(path, XLSX, title=context.SOURCE_TITLE)
-    wb = load_workbook(path, read_only=True)
-
-    if len(wb.sheetnames) > 1:
-        context.log.warning("Additional sheet found")
-
-    assert wb.active is not None, "No active sheet found in workbook"
-    for item in h.parse_xlsx_sheet(context, wb.active, skiprows=1):
+    wb = CalamineWorkbook.from_path(path)
+    assert len(wb.sheet_names) == 1, wb.sheet_names
+    for item in h.parse_xlsx_sheet(context, wb.get_sheet_by_index(0), skiprows=1):
         crawl_item(item, context)

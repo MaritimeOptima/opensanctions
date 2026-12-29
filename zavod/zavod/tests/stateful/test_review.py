@@ -1,3 +1,5 @@
+import logging
+
 from lxml import html
 from rigour.time import utc_now
 from pydantic import BaseModel
@@ -11,6 +13,7 @@ from zavod.stateful.review import (
     HtmlSourceValue,
     Review,
     TextSourceValue,
+    assert_all_accepted,
     review_extraction,
     review_key,
 )
@@ -38,7 +41,7 @@ def get_all_rows(conn, key):
     return list(conn.execute(sel).mappings().all())
 
 
-def test_new_key_saved_and_accepted_false(testdataset1: Dataset):
+def test_new_key_saved_and_accepted_false(testdataset1: Dataset, zavod_db):
     context = make_context(testdataset1)
     data = DummyModel(foo="bar")
     review = review_extraction(
@@ -57,7 +60,7 @@ def test_new_key_saved_and_accepted_false(testdataset1: Dataset):
     context.close()
 
 
-def test_no_change_updates_last_seen_version(testdataset1):
+def test_no_change_updates_last_seen_version(testdataset1, zavod_db):
     #   preconditions:
     #     - same crawler version
     #     - source hasn't changed
@@ -102,7 +105,7 @@ def test_no_change_updates_last_seen_version(testdataset1):
     context2.close()
 
 
-def test_source_changed_resets_review(testdataset1: Dataset):
+def test_source_changed_resets_review(testdataset1: Dataset, zavod_db):
     #   preconditions:
     #     - there is an existing accepted review
     #     - the source AND extraction have changed
@@ -163,7 +166,7 @@ def test_source_changed_resets_review(testdataset1: Dataset):
     context2.close()
 
 
-def test_unaccepted_updates_original_extraction(testdataset1: Dataset):
+def test_unaccepted_updates_original_extraction(testdataset1: Dataset, zavod_db):
     #   preconditions:
     #     - there is an existing unaccepted review
     #     - the source hasn't changed but extraction has
@@ -209,7 +212,7 @@ def test_unaccepted_updates_original_extraction(testdataset1: Dataset):
     context2.close()
 
 
-def test_crawler_version_bump_resets_review(testdataset1: Dataset):
+def test_crawler_version_bump_resets_review(testdataset1: Dataset, zavod_db):
     context1 = make_context(testdataset1)
     review = review_extraction(
         context1,
@@ -321,7 +324,7 @@ def test_text_source_comparison(testdataset1: Dataset):
     assert not source_value2.matches(review)
 
 
-def test_source_changed_updates_source_fields(testdataset1: Dataset):
+def test_source_changed_updates_source_fields(testdataset1: Dataset, zavod_db):
     #   preconditions:
     #     - there is an existing review
     #     - the source value has changed
@@ -375,3 +378,25 @@ def test_review_key():
     assert review_key(["part1", "part2"]) != review_key(["part2", "part1"])
     # Whitespace stripped from each part
     assert review_key([" part1 ", "part2"]) == review_key(["part1", "part2"])
+
+
+def test_unaccepted_warning_is_skipped_by_agent(
+    testdataset1: Dataset, zavod_db: None, logger: logging.Logger
+):
+    context = make_context(testdataset1)
+    context.begin()
+    review_extraction(
+        context,
+        crawler_version=1,
+        source_value=mock_source_value("key-unaccepted"),
+        original_extraction=DummyModel(foo="bar"),
+        origin="test data",
+    )
+    assert_all_accepted(context, raise_on_unaccepted=False)
+    context.close()
+
+    issues = list(context.issues.all())
+    assert len(issues) == 1
+    assert issues[0]["level"] == "warning"
+    assert "1 unaccepted items" in issues[0]["message"]
+    assert issues[0]["data"]["agent"] == "skip"

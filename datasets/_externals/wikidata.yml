@@ -10,9 +10,15 @@ exports:
   - statistics.json
   - entities.ftm.json
 deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - wikidata.yml
   schedule: "1 12 * * *"
   cpu: "2000m"
   memory: "7000Mi"
+  memory_limit: "8500Mi"
+  disk: "30Gi"
+  disk_limit: "50Gi"
 load_statements: true
 ci_test: false
 summary: >-
@@ -115,6 +121,10 @@ lookups:
         value: "ピーター・クック"
       - match: "シャリーフ<!-- リダイレクト先の「[ ]」は、[ ] とリンク -->"
         value: "シャリーフ"
+      # Malak (Q3843768): the ja alias carries a MediaWiki editor comment
+      # ("<!-- [[:en:Marraco]] とリンク -->"); the ja label is plain マラク.
+      - match: "マラク<!-- [ ] とリンク -->"
+        value: "マラク"
       - match: "Meng Xuenong<br />孟学农"
         values:
           - Meng Xuenong
@@ -279,6 +289,22 @@ lookups:
         values:
           - Kokaew Pikulthong
           - ก่อแก้ว พิกุลทอง
+      # Kei Takagi (Q41805239): the two spellings differ only in 高 / 髙 (itaiji variant)
+      - match: "高木啓<br>髙木啓"
+        values:
+          - 高木啓
+          - 髙木啓
+      # Shin'ya Fujiki (Q27150379): the two spellings differ only in 眞 / 真 (itaiji variant)
+      - match: "藤木眞也<br>藤木真也"
+        values:
+          - 藤木眞也
+          - 藤木真也
+      # Mohamed Mounir (Q571707): the French label joins the Latin name and its
+      # Coptic-script rendering
+      - match: "Mohamed Mounir<br>ⲙⲟϩⲁⲙⲉⲇ ⲙⲟⲟⲩⲛⲓⲣ"
+        values:
+          - Mohamed Mounir
+          - ⲙⲟϩⲁⲙⲉⲇ ⲙⲟⲟⲩⲛⲓⲣ
   type.date:
     options:
       - match:
@@ -318,6 +344,15 @@ lookups:
         value: 1942-02
       - match: "1951-06-31"
         value: 1951-06
+      # Sanusi Lamido Sanusi (Q3791488): P569 holds both 1961-07-31 and the
+      # invalid 1961-06-31 (day precision); keep only the stated month.
+      - match: "1961-06-31"
+        value: 1961-06
+      # Ana María de La Quadra-Salcedo y Gayarre (Q99674772): P570 holds both
+      # 2012-12-31 and the invalid 2012-04-31 (day precision); keep only the
+      # stated month.
+      - match: "2012-04-31"
+        value: 2012-04
   type.url:
     options:
       - match: "http://www.alston.com%20www.alston.com%5D"
@@ -377,4 +412,6 @@ lookups:
           - undisclosed gender
           - San Diego
           - Transfer tax
+          # Static (Q26833615): P21 points to the musical duo item Q46247565
+          - Static & Ben El Tavori
         value: null

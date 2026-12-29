@@ -5,6 +5,9 @@ coverage:
   schedule: "0 */12 * * *"
   frequency: daily
 deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - debarment.yml
   memory: "2000Mi"
   memory_limit: "3000Mi"
 ci_test: false
@@ -45,6 +48,8 @@ children:
   - us_hhs_exclusions
   - us_hi_med_exclusions
   - us_ia_med_exclusions
+  - us_id_med_exclusions
+  - us_il_med_exclusions
   - us_in_med_exclusions
   - us_ks_med_exclusions
   - us_ky_med_exclusions
@@ -66,12 +71,14 @@ children:
   - us_ny_med_exclusions
   - us_oh_med_exclusions
   - us_or_med_exclusions
+  - us_ori_admin_actions
   - us_pa_med_exclusions
   - us_sam_exclusions
   - us_sc_med_exclusions
   - us_special_leg
   - us_tn_med_exclusions
   - us_tx_med_exclusions
+  - us_vt_med_exclusions
   - us_wa_med_exclusions
   - us_wv_med_exclusions
   - us_wy_med_exclusions

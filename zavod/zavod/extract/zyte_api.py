@@ -1,18 +1,19 @@
 import json
 from base64 import b64decode, b64encode
+from collections.abc import Sequence
 from dataclasses import dataclass
 from email.message import Message
 from enum import Enum
 from pathlib import Path
+from time import sleep
 from typing import Any, cast
 
-from lxml import html, etree
+from lxml import etree, html
 from normality import predict_encoding
 from requests import Session
 from requests.adapters import HTTPAdapter
 from urllib3 import Retry
 
-from time import sleep
 from zavod import settings
 from zavod.archive import dataset_data_path
 from zavod.context import Context
@@ -52,7 +53,7 @@ def configure_session(session: Session) -> None:
     zyte_retries = Retry(
         total=10,
         backoff_factor=3,
-        status_forcelist=list(Retry.RETRY_AFTER_STATUS_CODES) + [520],
+        status_forcelist=list(Retry.RETRY_AFTER_STATUS_CODES) + [500, 520],
         allowed_methods=["POST"],
     )
     session.mount(ZYTE_API_URL, HTTPAdapter(max_retries=zyte_retries))
@@ -173,6 +174,10 @@ class ZyteAPIRequest:
     request_cookies: list[dict[str, Any]] | None = None
     # Request that response cookies be included in the ZyteResult
     response_cookies: bool = False
+    # Requests sharing a session ID go out from the same IP with the cookies
+    # accumulated across the session, e.g. to page through an ASP.NET listing
+    # whose postbacks are checked against the session. Not part of the cache key.
+    session_id: str | None = None
 
 
 @dataclass
@@ -193,6 +198,9 @@ class ZyteResult:
     charset: str | None = None
     # Cookies returned by the server, populated when response_cookies=True
     cookies: list[dict[str, Any]] | None = None
+    # The final URL after redirects, e.g. to read a session ID a server puts in
+    # the path. None when the response is served from the cache.
+    url: str | None = None
 
     def invalidate_cache(self, context: Context) -> None:
         context.cache.delete(self.cache_fingerprint)
@@ -270,6 +278,9 @@ def fetch(
                 cache_fingerprint=fingerprint,
             )
 
+    if zyte_request.session_id is not None:
+        zyte_data["session"] = {"id": zyte_request.session_id}
+
     context.log.debug(f"Zyte API request: {zyte_request.url}", data=zyte_data)
     configure_session(context.http)
 
@@ -309,6 +320,7 @@ def fetch(
         from_cache=False,
         cache_fingerprint=fingerprint,
         cookies=cookies,
+        url=api_response.json().get("url"),
     )
 
 
@@ -319,6 +331,7 @@ def fetch_text(
     cache_days: int | None = None,
     expected_media_type: str | None = None,
     expected_charset: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[bool, str | None, str | None, str]:
     """
     Fetch a text document using the Zyte API.
@@ -331,11 +344,15 @@ def fetch_text(
     Args:
         context: The context object.
         url: The URL of the text document.
-        headers: A list of dicts of headers to send with the request.
+        geolocation: The country code to route the request through.
+        cache_days: The allowed age of a cache hit. If set, the response is
+            also written to the cache.
         expected_media_type: If set, assert that the media type in the
             response content-type header matches this value.
         expected_charset: If set, assert that the charset in the response
             content-type header matches this value.
+        headers: HTTP headers to send to the target server, by name. They
+            are part of the cache key.
 
     Returns:
         A tuple of:
@@ -349,6 +366,7 @@ def fetch_text(
         ZyteAPIRequest(
             scrape_type=ZyteScrapeType.HTTP_RESPONSE_BODY,
             url=url,
+            headers=headers,
             geolocation=geolocation,
         ),
         cache_days=cache_days,
@@ -383,8 +401,23 @@ def fetch_json(
     cache_days: int | None = None,
     expected_media_type: str | None = "application/json",
     geolocation: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> Any:
     """
+    Fetch a JSON document using the Zyte API.
+
+    Args:
+        context: The context object.
+        url: The URL of the JSON document.
+        cache_days: The allowed age of a cache hit. If set, the response is
+            also written to the cache.
+        expected_media_type: If set, assert that the media type in the
+            response content-type header matches this value.
+        geolocation: The country code to route the request through.
+        headers: HTTP headers to send to the target server, by name, in
+            addition to `Accept: application/json`, which they can override.
+            They are part of the cache key.
+
     Returns:
         A JSON document.
     """
@@ -394,7 +427,7 @@ def fetch_json(
         ZyteAPIRequest(
             scrape_type=ZyteScrapeType.HTTP_RESPONSE_BODY,
             url=url,
-            headers={"Accept": "application/json"},
+            headers={"Accept": "application/json", **(headers or {})},
             geolocation=geolocation,
         ),
         cache_days=cache_days,
@@ -430,7 +463,7 @@ def fetch_html(
     context: Context,
     url: str,
     unblock_validator: str,
-    actions: list[dict[str, Any]] = [],
+    actions: Sequence[dict[str, Any]] = (),
     html_source: str = "browserHtml",
     javascript: bool | None = None,
     geolocation: str | None = None,
@@ -463,7 +496,7 @@ def fetch_html(
             scrape_type=ZyteScrapeType(html_source),
             url=url,
             geolocation=geolocation,
-            actions=actions,
+            actions=list(actions),
             javascript=javascript,
             request_cookies=request_cookies,
         ),

@@ -12,6 +12,7 @@ from zavod.archive import DELTA_EXPORT_FILE, backfill_artifact, clear_data_path
 from zavod.archive import dataset_artifact_path, stream_statements
 from zavod.archive import get_last_successful_version
 from zavod.archive import STATISTICS_FILE, INDEX_FILE, STATEMENTS_FILE
+from zavod.archive import STATEMENTS_PARQUET
 from zavod.archive import DATASETS, ARTIFACTS, VERSIONS_FILE, MANIFEST_FILE
 from zavod.archive import ISSUES_FILE, ISSUES_LOG, RESOURCES_FILE
 from zavod.archive import HASH_FILE, DELTA_INDEX_FILE, CATALOG_FILE
@@ -24,7 +25,7 @@ from zavod import publish as publish_module
 from zavod.publish import publish_dataset, archive_failure
 from zavod.runtime.manifest import Manifest
 from zavod.exc import RunFailedException
-from zavod.tests.util import get_manifest, get_test_view, run_dataset
+from zavod.tests.util import get_manifest, get_test_store, run_dataset
 
 STANDARD_EXPORTS = {
     "entities.ftm.json",
@@ -117,6 +118,7 @@ def test_publish_dataset(
         DELTA_INDEX_FILE,
         DELTA_EXPORT_FILE,
         STATEMENTS_FILE,
+        STATEMENTS_PARQUET,
         STATISTICS_FILE,
         # Registered resources outside the artifact directory:
         "source.csv",
@@ -181,12 +183,12 @@ def test_publish_collection(testdataset1: Dataset, collection: Dataset):
     version = settings.RUN_VERSION
 
     crawl_dataset(testdataset1, version)
-    view = get_test_view(testdataset1, linker=linker)
-    export_dataset(testdataset1, version, view)
+    store = get_test_store(testdataset1, linker=linker)
+    export_dataset(testdataset1, version, store)
 
     get_manifest(collection, version)
-    export_dataset(collection, version, view)
-    view.store.close()
+    export_dataset(collection, version, store)
+    store.close()
     with capture_logs() as cap_logs:
         publish_dataset(collection, version)
     assert not filter_logs(cap_logs, ("warning", "error")), cap_logs
@@ -241,7 +243,6 @@ def test_empty_crawl_does_not_resurrect_archived_statements(testdataset1: Datase
     assert len(list(manifest.statements())) == 0
 
     store = get_store(manifest, linker)
-    store.sync(clear=True)
     view = store.view(testdataset1, external=False)
     assert len(list(view.entities())) == 0
     store.close()
@@ -374,12 +375,12 @@ def test_archive_collection_failure(
     collection.model.exports.add("missing.exp")
 
     crawl_dataset(testdataset1, version)
-    view = get_test_view(testdataset1, linker=linker)
-    export_dataset(testdataset1, version, view)
+    store = get_test_store(testdataset1, linker=linker)
+    export_dataset(testdataset1, version, store)
 
     get_manifest(collection, version)
-    export_dataset(collection, version, view)
-    view.store.close()
+    export_dataset(collection, version, store)
+    store.close()
     # let's imagine there was an exception causing abort
     archive_failure(collection, version)
 

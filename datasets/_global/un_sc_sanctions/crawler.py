@@ -1,11 +1,11 @@
 import re
-from normality import squash_spaces
+
 from lxml.etree import _Element as Element
+from normality import squash_spaces
 
 from zavod import Context, Entity
 from zavod import helpers as h
 from zavod.shed.un_sc import get_legal_entities, get_persons
-
 
 NAME_QUALITY: dict[str, str | None] = {
     "Low": "weakAlias",
@@ -137,11 +137,17 @@ def parse_common(context: Context, entity: Entity, node: Element) -> Entity:
     )
     h.apply_date(entity, "createdAt", node.findtext("./LISTED_ON"))
     h.apply_date(sanction, "listingDate", node.findtext("./LISTED_ON"))
-    h.apply_date(sanction, "startDate", node.findtext("./LISTED_ON"))
     for last_day_updated in values(node.find("./LAST_DAY_UPDATED")):
-        h.apply_date(sanction, "modifiedAt", last_day_updated)
         h.apply_date(entity, "modifiedAt", last_day_updated)
-    sanction.add("unscId", node.findtext("./REFERENCE_NUMBER"))
+    # LAST_DAY_UPDATED keeps the two most recent amendment dates.
+    h.apply_dates(sanction, "modifiedAt", values(node.find("./LAST_DAY_UPDATED")))
+    reference = node.findtext("./REFERENCE_NUMBER")
+    sanction.add("unscId", reference)
+    sanction.add("authorityId", reference)
+    # Designations take effect when listed, and the UN dates every amendment.
+    h.finalize_sanction(
+        context, sanction, effective_on_listing=True, amendments_dated=True
+    )
     return sanction
 
 
@@ -163,6 +169,10 @@ def crawl(context: Context) -> None:
     path = context.fetch_resource("source.xml", context.data_url)
     context.export_resource(path, "text/xml", title=context.SOURCE_TITLE)
     doc = context.parse_resource_xml(path)
+    handled = set(context.dataset.config["handled_tags"])
+    unhandled = {el.tag for el in doc.iter("*")} - handled
+    if len(unhandled) > 0:
+        context.log.warning("Unhandled source fields", tags=sorted(unhandled))
 
     prefix = context.dataset.prefix
     assert prefix is not None, "Dataset prefix is required"

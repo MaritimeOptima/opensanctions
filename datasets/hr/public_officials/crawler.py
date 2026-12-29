@@ -1,10 +1,11 @@
 import csv
 
 from rigour.mime.types import CSV
+from zavod.extract import zyte_api
+from zavod.stateful.positions import categorise
 
 from zavod import Context, Entity
 from zavod import helpers as h
-from zavod.stateful.positions import categorise
 
 # We predefine expected column headings because the source data repeats
 # the column headings for the tenure details. We use predefined distinct field
@@ -62,7 +63,7 @@ def build_position_name(data: dict[str, str]) -> str | None:
     """
     title = data.pop("position")
     legal_entity_name = data.pop("legal_entity")
-    if title is None and legal_entity_name is None:
+    if h.is_empty(title) and h.is_empty(legal_entity_name):
         return None
 
     # Use the Croatian "Unknown position" placeholder so the whole name is one
@@ -204,7 +205,9 @@ def crawl_file(
     fields: list[str],
     expected_headings: list[str],
 ) -> None:
-    path = context.fetch_resource(filename, url)
+    _, _, _, path = zyte_api.fetch_resource(
+        context, filename, url, expected_media_type=CSV, geolocation="HR"
+    )
     context.export_resource(path, CSV, title=context.SOURCE_TITLE)
 
     with open(path, encoding="utf-8-sig") as fh:

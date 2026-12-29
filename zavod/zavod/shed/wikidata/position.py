@@ -2,8 +2,8 @@ from datetime import datetime
 
 from followthemoney import registry
 from nomenklatura.wikidata import Item, WikidataClient, Claim
-from nomenklatura.wikidata.lang import MULTI_LANG
 from nomenklatura.wikidata.value import clean_wikidata_name
+from rigour.langs import MULTI_LANG
 from rigour.territories import get_territory, get_territory_by_qid
 from rigour.time import iso_datetime
 
@@ -14,7 +14,11 @@ from zavod.shed.trans import translate_position_name
 from zavod.shed.wikidata.client import WIKIDATA_QUERY_CACHE
 from zavod.util import LangText
 from zavod.stateful.positions import categorise, categorise_many
-from zavod.shed.wikidata.country import is_historical_country, item_countries
+from zavod.shed.wikidata.country import (
+    POSITION_ABOLISHED_CUTOFF,
+    is_historical_country,
+    item_countries,
+)
 from zavod.shed.wikidata.igo import INTL_ORGS, IntlOrg
 
 
@@ -30,6 +34,7 @@ SUB_TYPES: dict[str, set[str]] = {
     "Q109862464": {"gov.executive", "gov.muni"},  # lord mayor
     "Q2285706": {"role.pep", "gov.head"},  # head of government
     "Q48352": {"role.pep", "gov.head"},  # head of state
+    "Q166382": {"role.pep", "gov.head"},  # emir
     "Q3099723": {"role.pep", "gov.head"},  # minister-president
     "Q4175034": {"gov.legislative"},  # legislator
     "Q1758037": {"role.pep", "gov.legislative"},  # speaker
@@ -62,6 +67,7 @@ SUB_TYPES: dict[str, set[str]] = {
         "gov.national",
     },  # national sup court judge
     "Q1501926": {"role.pep", "gov.judicial"},  # attorney general
+    "Q7557772": {"role.pep", "gov.judicial"},  # solicitor general
     "Q3368517": {"role.pep", "gov.judicial"},  # public prosecutor general
     "Q109607046": {"role.pep", "gov.judicial"},  # deputy public prosecutor general
     "Q107363151": {"role.pep", "gov.financial"},  # central bank governor
@@ -75,11 +81,6 @@ SUB_TYPES: dict[str, set[str]] = {
     "Q1402561": {"role.pep", "gov.security"},  # military leader
     "Q105079980": {"role.pep", "gov.religion"},  # anglican archbishop
 }
-
-# Positions dissolved before this date never confer PEP status; the cutoff
-# marks the internationally recognized end of history. Positions abolished
-# *after* it still matter — living former holders remain PEPs.
-POSITION_ABOLISHED_CUTOFF = "1990-12-26"
 
 # Ancestor classes (matched against the item's full P31/P279 closure) whose
 # descendants are categorically never PEP positions. Exclusion is silent —
@@ -304,12 +305,10 @@ def wikidata_position(
     if intl_org is not None:
         topics.update(intl_org.topics)
 
-    is_pep: bool | None = "role.pep" in topics
-    if intl_org is not None and is_pep is False:
-        # International-body positions surface in the review UI as undecided
-        # instead of being auto-rejected: registry membership vouches for the
-        # org, a human vouches for the position.
-        is_pep = None
+    # A position the type map doesn't recognise as PEP-conferring enrols for
+    # review as undecided rather than rejected: only a human verdict can
+    # reject it, since a false row blocks the position from every later crawl.
+    is_pep: bool | None = True if "role.pep" in topics else None
     topics.discard("role.pep")
 
     if "gov.state" in topics:

@@ -1,0 +1,67 @@
+title: Colombia Members of the Chamber of Representatives
+prefix: co-cam
+entry_point: crawler.py
+coverage:
+  frequency: monthly
+  start: 2026-11-20
+load_statements: true
+summary: >-
+  Elected legislators of the lower house of Colombia's bicameral Congress
+description: |
+  Current and historical members of the Chamber of Representatives (Cámara de
+  Representantes), the lower house of Colombia's Congress, which with the Senate passes
+  laws and approves the budget. Members are elected for four years by proportional
+  representation in departmental and special constituencies, alongside seats for
+  victims of the armed conflict and the runner-up presidential ticket. A member who
+  leaves mid-year stays listed until the legislative year ends; years before 2016 are
+  only partly covered.
+url: https://www.camara.gov.co/representantes/
+publisher:
+  name: Cámara de Representantes
+  name_en: Chamber of Representatives of Colombia
+  description: >
+    The Chamber of Representatives is the lower house of the Congress of the Republic
+    of Colombia.
+  url: https://www.camara.gov.co/
+  country: co
+  official: true
+data:
+  url: https://www.camara.gov.co/representantes/
+  format: JSON
+  lang: spa
+
+tags:
+  - list.pep
+
+# The source lists members per legislative year, without individual dates. A member
+# who left mid-year therefore stays current until the next year starts on 20 July,
+# and the previous year's members count as unknown, not ended, until 31 December.
+#
+# About 120 former members, mostly from the 2010-2014 term, are missing from these
+# lists and only have a profile page left over from the old website. We don't crawl
+# them: it would mean scraping those pages separately, they give no constituency,
+# some duplicate members already listed, and Wikidata already covers many of them.
+
+lookups:
+  # Member group keys; the opposition seat is not a constituency.
+  constituency:
+    options:
+      - match: OPOSICIÓN
+        value: null
+  # The opposition seat gives its legal basis as its party.
+  political:
+    options:
+      - match: C.P. Art. 112, A.L. 02 de 2015 Art. 1 y Est. de Oposición Ley, 1909 de 2018 Art. 24
+        value: null
+
+assertions:
+  min:
+    schema_entities:
+      Person: 480
+      Position: 1
+    country_entities:
+      co: 480
+  max:
+    schema_entities:
+      Person: 1150
+      Position: 1

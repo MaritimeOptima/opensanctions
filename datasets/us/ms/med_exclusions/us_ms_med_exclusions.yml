@@ -21,8 +21,10 @@ description: |
 
   [Provider Termination page](https://medicaid.ms.gov/providers/provider-terminations/)
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Mississippi Division of Medicaid
   description: >
@@ -33,9 +35,9 @@ publisher:
   url: https://medicaid.ms.gov
   official: true
   country: "us"
-url: "https://medicaid.ms.gov/providers/provider-terminations/"
+url: https://www.medicaid.ms.gov/resources
 data:
-  url: https://medicaid.ms.gov/providers/provider-terminations/
+  url: https://www.medicaid.ms.gov/resources
   format: HTML
   lang: eng
 dates:

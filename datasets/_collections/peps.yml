@@ -4,9 +4,14 @@ coverage:
   start: "2021-12-01"
   frequency: daily
 deploy:
-  memory: "1500Mi"
-  memory_limit: "2000Mi"
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - peps.yml
+  memory: "4000Mi"
+  memory_limit: "5000Mi"
   cpu: "500m"
+  disk: "30Gi"
+  disk_limit: "50Gi"
 ci_test: false
 exports:
   - statistics.json
@@ -30,10 +35,13 @@ description: |
   item](https://www.opensanctions.org/faq/165/peps-only/).**
 children:
   - ad_consell_general
+  - ae_cabinet
+  - ae_fnc
   - al_kuvendi
   - am_hetq_officials
   - am_national_assembly
   - ann_pep_positions
+  - ao_parliament
   - ar_parliament
   - ar_senado
   - at_meine_abgeordneten
@@ -49,6 +57,7 @@ children:
   - au_wa_parliament
   - az_parliament
   - ba_parliament
+  - bd_parliament
   - be_chamber
   - be_flemish_parliament
   - be_senate
@@ -57,6 +66,7 @@ children:
   - bg_parliament
   - bh_nuwab
   - bh_shura_council
+  - bj_national_assembly
   - bo_diputados
   - bo_senado
   - br_chamber_deputies
@@ -68,6 +78,7 @@ children:
   - ca_commons
   - ca_foreign_reps
   - ca_senate
+  - cd_national_assembly
   - ch_parlament
   - ci_national_assembly
   - ci_senate
@@ -78,8 +89,10 @@ children:
   - cm_senate
   - cn_npc
   - cn_peoples_congress_wikipedia
+  - co_camara_representantes
   - co_funcion_publica
   - co_join_dots
+  - co_senate
   - cr_legislature
   - cu_inventario_legislatura
   - cy_parliament
@@ -88,8 +101,10 @@ children:
   - de_bundesrat
   - de_bundestag
   - dk_pep
+  - do_congress
   - dz_apn
   - dz_council_nation
+  - ec_national_assembly
   - ee_riigikogu
   - eg_house_representatives
   - es_mayors_councillors
@@ -106,6 +121,8 @@ children:
   - fr_hatvp_declarations
   - fr_maires
   - fr_senat
+  - ga_national_assembly
+  - ga_senate
   - gb_commons
   - gb_lords
   - ge_declarations
@@ -119,19 +136,25 @@ children:
   - hr_public_officials
   - hr_sabor
   - hu_national_assembly
+  - id_dpd
+  - id_dpr
   - id_regional_2018
   - ie_parliament
   - il_knesset_members
   - in_sansad
+  - iq_parliament
   - is_althingi
   - it_deputies
   - it_senate
+  - jo_house_representatives
+  - jo_senate
   - jp_sangiin
   - jp_shugiin
   - ke_judiciary
   - ke_national_assembly
   - ke_senate
   - kg_jogorku_kenesh
+  - kh_assembly
   - ki_maneaba
   - kr_assembly
   - ky_judicial
@@ -139,17 +162,21 @@ children:
   - kz_mazhilis
   - kz_senate
   - la_national_assembly
+  - lb_parliament
   - li_landtag
   - lk_parliament
   - lt_seimas
+  - lt_soe_managers
   - lu_bourgmestres
   - lu_chamber
   - lv_saeima
   - ma_house_councillors
   - ma_representatives
   - mc_conseil_national
+  - md_parliament
   - me_acp_peps
   - me_skupstina
+  - mg_assembly
   - mh_nitijela
   - mk_officials
   - mn_parliament
@@ -172,7 +199,6 @@ children:
   - om_parliament
   - pa_asamblea
   - pe_congreso
-  - pg_parliament
   - ph_house_representatives
   - ph_senate
   - pk_na_members
@@ -190,26 +216,35 @@ children:
   - ru_federation_council
   - ru_kremlin_persons
   - rw_parliament
+  - sa_gov_dir
+  - sa_shura_council
   - sb_parliament
   - se_riksdag
   - se_soe
   - sg_gov_dir
+  - sg_parliament
   - si_dz_rs
   - si_zvezoskop
   - sk_nrsr_poslanci
   - sk_public_officials
   - sm_consiglio
   - sn_assembly
+  - so_house_people
+  - so_senate
   - sr_national_assembly
   - sv_legislature
+  - td_senate
   - th_cabinet
   - th_house_representatives
   - th_senate
   - tj_majlisi_milli
+  - tl_parliament
   - tm_mejlis
   - tn_arp
+  - tn_cnrd
   - to_legislative_assembly
   - tr_parliament
+  - tt_parliament
   - tw_legislature
   - tz_bunge
   - ua_rada
@@ -221,6 +256,7 @@ children:
   - us_plum_book
   - us_plural_legislators
   - us_state_dept
+  - uy_parliament
   - uy_pep
   - uz_legislative_chamber
   - uz_senate
@@ -229,6 +265,11 @@ children:
   - vu_parliament
   - wd_categories
   - wd_peps
+  - wd_soe
   - xk_assembly
+  - ye_house_representatives
+  - ye_house_representatives_sanaa
   - za_mm_officials
   - za_pmg_legislators
+  - zm_national_assembly
+  - zw_parliament

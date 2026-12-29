@@ -5,7 +5,11 @@ coverage:
   start: "2024-07-01"
   schedule: "0 */6 * * *"
 deploy:
-  memory: "1500Mi"
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - us_sanctions.yml
+  memory: "3000Mi"
+  memory_limit: "3000Mi"
 ci_test: false
 summary: >
   Consolidated list of sanctioned entities designated by different

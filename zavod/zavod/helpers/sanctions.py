@@ -2,7 +2,7 @@ from rigour.dates import ended_before, starts_after
 
 from zavod import helpers as h
 from zavod import settings
-from zavod.constants import ORIGIN_METADATA
+from zavod.constants import ORIGIN_METADATA, ORIGIN_OBSERVED
 from zavod.context import Context
 from zavod.entity import Entity
 from zavod.stateful import programs
@@ -75,6 +75,7 @@ def _apply_program_and_dates(
 def make_sanction(
     context: Context,
     entity: Entity,
+    *,
     key: str | None = None,
     program_name: str | None = None,
     source_program_key: str | None = None,
@@ -117,6 +118,8 @@ def make_sanction(
     sanction.add("authority", dataset.publisher.name_en or dataset.publisher.name, origin=ORIGIN_METADATA)
     sanction.add("sourceUrl", dataset.url, origin=ORIGIN_METADATA)
     sanction.set("program", program_name)
+    # TODO: derive status only in finalize_sanction, once all sanctions crawlers
+    # call it, so that dates applied after construction count towards it.
     _apply_program_and_dates(
         context,
         entity,
@@ -129,9 +132,92 @@ def make_sanction(
     return sanction
 
 
+def finalize_sanction(
+    context: Context,
+    sanction: Entity,
+    *,
+    effective_on_listing: bool = False,
+    amendments_dated: bool = False,
+    key: str | None = None,
+    checksum: str | None = None,
+) -> None:
+    """Complete a sanction's dates and status once the crawler has set them.
+
+    Call this after all source dates are applied to the sanction and before
+    emitting it. Of several ``modifiedAt`` values, only the latest is kept. If
+    the sanction has an ``endDate`` but no ``status``, the status is derived with
+    `is_active`.
+
+    Args:
+        context: The runner context with dataset metadata.
+        sanction: The Sanction to finalize.
+        key: The authority-issued ID of the designation. It is recorded with
+            `observe_item`, and a missing ``listingDate`` is filled with the
+            date it was first seen.
+        checksum: A checksum of the designation's source content, which needs a
+            ``key``. It is recorded with `observe_content`, and a missing
+            ``modifiedAt`` is filled with the date the content was first seen.
+            Observations never fill dates for records already in the source
+            at the dataset's first observation.
+        effective_on_listing: Designations on this list take effect when they are
+            listed, as set by the legal instrument. Check this per list. If one of
+            ``listingDate`` and ``startDate`` is missing, it is filled with the
+            earliest value of the other, keeping that value's origin.
+        amendments_dated: The source dates every amendment of a designation, so
+            one without a ``modifiedAt`` was never amended. Check this per list,
+            e.g. against the archived source history. If ``modifiedAt`` is
+            missing, it is filled with the latest ``listingDate``, or the
+            latest ``startDate`` if there is no listing date.
+    """
+    assert sanction.schema.is_a("Sanction"), sanction.schema
+    assert checksum is None or key is not None, "An observed checksum needs a key"
+    if key is not None:
+        item_seen = h.observe_item(context, key)
+        content_seen = None
+        if checksum is not None:
+            content_seen = h.observe_content(context, key, checksum)
+        if item_seen is not None and not sanction.has("listingDate"):
+            item_date = item_seen.date().isoformat()
+            sanction.add("listingDate", item_date, origin=ORIGIN_OBSERVED)
+        if content_seen is not None and not sanction.has("modifiedAt"):
+            content_date = content_seen.date().isoformat()
+            sanction.add("modifiedAt", content_date, origin=ORIGIN_OBSERVED)
+
+    if effective_on_listing:
+        listing = sanction.get_statements("listingDate")
+        start = sanction.get_statements("startDate")
+        if len(listing) > 0 and len(start) == 0:
+            earliest = min(listing, key=lambda stmt: stmt.value)
+            sanction.adopt_statement(earliest, prop="startDate")
+        elif len(start) > 0 and len(listing) == 0:
+            earliest = min(start, key=lambda stmt: stmt.value)
+            sanction.adopt_statement(earliest, prop="listingDate")
+
+    # A modifiedAt taken from the listing asserts the designation was never
+    # amended, which is false on lists that amend without dating it (e.g. eu_fsf).
+    # Of several candidate dates (source, observed), the latest one wins.
+    if amendments_dated and not sanction.has("modifiedAt"):
+        listed = sanction.get_statements("listingDate")
+        if len(listed) == 0:
+            listed = sanction.get_statements("startDate")
+        if len(listed) > 0:
+            latest = max(listed, key=lambda stmt: stmt.value)
+            sanction.adopt_statement(latest, prop="modifiedAt")
+
+    modified = sanction.get_statements("modifiedAt")
+    if len(modified) > 1:
+        latest = max(modified, key=lambda stmt: stmt.value)
+        sanction.pop("modifiedAt")
+        sanction.adopt_statement(latest)
+
+    if sanction.has("endDate") and not sanction.has("status"):
+        sanction.add("status", "active" if is_active(sanction) else "inactive")
+
+
 def make_risk(
     context: Context,
     entity: Entity,
+    *,
     key: str | None = None,
     program_name: str | None = None,
     source_program_key: str | None = None,

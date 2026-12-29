@@ -9,8 +9,8 @@ coverage:
   frequency: never
 deploy:
   schedule: "@monthly"
-  disk: 50Gi
-  memory: 2Gi
+  disk: 150Gi
+  memory: 12Gi
 exports:
   - statistics.json
   - entities.ftm.json

@@ -121,10 +121,17 @@ def crawl_accommodations(context: Context) -> None:
         proxy.add("address", row.pop("Address"))
         proxy.add("sourceUrl", row.pop("SourceURL"))
         proxy.add("topics", "sanction")
-        context.emit(proxy)
         sanction = h.make_sanction(
             context, proxy, key=PAL_PROGRAM, program_key=PAL_PROGRAM
         )
+        h.apply_date(sanction, "listingDate", row.pop("ListingDate"))
+        h.apply_date(sanction, "startDate", row.pop("StartDate"))
+        h.apply_date(sanction, "modifiedAt", row.pop("ModifiedDate"))
+        h.finalize_sanction(
+            context, sanction, effective_on_listing=True, amendments_dated=True
+        )
+        # Emit after make_sanction, which adds programId to the target entity.
+        context.emit(proxy)
         context.emit(sanction)
         context.audit_data(row, ignore=["City"])
 
@@ -147,7 +154,12 @@ def crawl_restricted_entities(context: Context) -> None:
         sanction = h.make_sanction(
             context, proxy, key=REA_PROGRAM, program_key=REA_PROGRAM
         )
-        sanction.add("startDate", row.pop("EffectiveDate"))
+        h.apply_date(sanction, "listingDate", row.pop("ListingDate"))
+        h.apply_date(sanction, "startDate", row.pop("EffectiveDate"))
+        h.apply_date(sanction, "modifiedAt", row.pop("ModifiedDate"))
+        h.finalize_sanction(
+            context, sanction, effective_on_listing=True, amendments_dated=True
+        )
         if h.is_active(sanction):
             proxy.add("topics", "sanction")
 

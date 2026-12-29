@@ -9,8 +9,12 @@ coverage:
   frequency: weekly
   start: "2024-11-11"
 deploy:
+  # Other datasets share this directory: only changes to this dataset's files start a run.
+  run_on_change_files:
+    - ext_us_irs_ffi.yml
   cpu: "2000m"
   memory: "5000Mi"
+  disk: "30Gi"
 load_statements: true
 ci_test: false
 summary: >
@@ -64,7 +68,6 @@ inputs:
 
 config:
   topic_gated: true
-  threshold: 0.7
   index_options:
     memory: 3000
   algorithm: regression-v1

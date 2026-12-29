@@ -16,8 +16,10 @@ description: |
   > the provider. In determining the appropriate sanction MMAC takes into account the following
   > aggravating and/or mitigating circumstances in accordance with 13 CSR 70-3.030.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: Missouri Medicaid Audit & Compliance
   description: |

@@ -12,8 +12,10 @@ description: |
   whose Medicaid provider agreement has been terminated. Providers listed are not allowed to receive
   reimbursement for Medicaid services in any capacity.
 tags:
-  - sector.medical
-  - sector.usmed.debarment
+  - list.debarment
+  - sector.health
+  - risk.misconduct
+  - publisher.mnfu
 publisher:
   name: New Hampshire Department of Health & Human Services
   description: >
@@ -36,7 +38,6 @@ http:
   additional_retry_statuses: [403]
 dates:
   formats: ["%Y-%m-%d", "%m/%d/%Y"]
-ci_test: false  # Zyte is not available in CI
 
 # One row per NPI, so a company with several NPIs arrives several times and dedupe
 # collapses them: 13 Company records are 9 distinct companies.
