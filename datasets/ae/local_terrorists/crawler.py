@@ -154,7 +154,8 @@ def parse_excel(context: Context, path: Path) -> None:
                     value = datetime.combine(value, time())
                 row.append(stringify(value))
 
-            if row[0] is None:
+            # Skip empty rows (present because formatting_info=True)
+            if not row or row[0] is None:
                 continue
             # "#" is the header for the first (index) column
             if "#" in row[0]:

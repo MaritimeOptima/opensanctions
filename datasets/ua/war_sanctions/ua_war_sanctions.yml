@@ -78,18 +78,16 @@ dates:
 
 assertions:
   min:
+    # Sized for the vessel-only crawl (the person and company sections are disabled
+    # in crawler_zyte.py): persons and most legal entities are no longer emitted, the
+    # remaining companies and legal entities are vessel owners and managers.
     schema_entities:
       Organization: 10
-      Person: 5000
       Vessel: 1000
-      # Companies the source places inside the Rostec holding structure are emitted as
-      # Company rather than LegalEntity (~580 of them), and more shift over as the source
-      # documents more of the structure. The two counts together stay around 8800.
-      LegalEntity: 5500
-      Company: 1600
+      LegalEntity: 50
+      Company: 1200
     country_entities:
       ru: 790
-      ua: 130
       ae: 80
     countries: 15
     entities_with_prop:
@@ -115,16 +113,15 @@ assertions:
         flag: 0.75
         callSign: 0.73
         mmsi: 0.73
+      # Maritime: only vessel owners and managers, and captains, are emitted, so the
+      # upstream minima are lowered for legal entities and dropped for person properties
+      # that captain cards rarely or never have.
       LegalEntity:
         country: 0.93
-        registrationNumber: 0.8
-        taxNumber: 0.68
+        registrationNumber: 0.72
+        taxNumber: 0.38
       Person:
         birthDate: 0.78
-        position: 0.6
-        taxNumber: 0.6
-        jurisdiction: 0.53
-        birthPlace: 0.45
   max:
     schema_entities:
       Organization: 100

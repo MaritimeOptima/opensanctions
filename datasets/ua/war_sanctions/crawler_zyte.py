@@ -37,7 +37,6 @@ OPERATOR_LABEL = "The person in connection with whomsanctions have been applied"
 # Vessel-page labels we read elsewhere (links block) or intentionally don't emit. Anything
 # left in the label map that isn't here trips a warning, so layout drift is caught loudly.
 VESSEL_SKIP_LABELS = {
-    "Category",  # free-text restating the sanction reason
     "Length (m)",  # no FtM vessel property
     "Sanctions",  # sanctioning country, already on the Sanction via publisher
     "Sanctions canceled",
@@ -568,6 +567,11 @@ def crawl_vessel_page(context: Context, url: str) -> None:
     sanction = h.make_sanction(context, vessel, program_key="UA-WS-MARE")
     sanction.set("sourceUrl", url)
     sanction.add("sourceUrl", resource_links(doc))
+    # Category is a category and subcategory, e.g. "Transportation of military
+    # cargo" > "Weapons and military equipment".
+    category = value_lines(pairs.pop("Category", None))
+    if category:
+        sanction.add("reason", ": ".join(category))
     context.emit(vessel)
     context.emit(sanction)
 
@@ -904,18 +908,8 @@ IGNORED_SECTIONS = {
 
 
 def crawl(context: Context) -> None:
-    # The homepage and its top-level landing pages link the sections; the listing tabs
-    # (via crawl_listing) link the rest.
-    sections = section_links(fetch_html(context, context.data_url, UNBLOCK))
-    crawled = {path for path, *_ in ENTITY_SECTIONS}
-    crawled |= {path for path, *_ in PERSON_SECTIONS}
-    # Ship pages carry the captain cards.
-    crawled |= {"transport/ships", "transport/shadow-fleet", "transport/captains"}
-    for path in sorted(sections - crawled):
-        if "/" not in path:
-            sections |= section_links(
-                fetch_html(context, f"{context.data_url}/{path}", UNBLOCK)
-            )
+    # Maritime: the homepage discovery of uncrawled sections is skipped, to save Zyte calls.
+    sections: set[str] = set()
 
     # Commit the cache after each section so the transaction doesn't have to run as long
     # as this long-running crawler.
@@ -924,21 +918,5 @@ def crawl(context: Context) -> None:
     crawl_vessels(context, sections)
     context.flush()
 
-    for path, program_key, topic in ENTITY_SECTIONS:
-        for url in crawl_listing(context, path, sections):
-            crawl_entity_page(context, url, program_key=program_key, topic=topic)
-        context.flush()
-
-    for path, program_key, topic, name_langs in PERSON_SECTIONS:
-        for url in crawl_listing(context, path, sections):
-            crawl_person_page(
-                context,
-                url,
-                program_key=program_key,
-                topic=topic,
-                name_langs=name_langs,
-            )
-        context.flush()
-
-    for path in sorted(sections - crawled - IGNORED_SECTIONS):
-        context.log.warning("Uncrawled section linked from the site", path=path)
+    # Maritime: only vessels and the shadow fleet are crawled. The company and person
+    # sections (ENTITY_SECTIONS, PERSON_SECTIONS) and the tools pages are disabled.

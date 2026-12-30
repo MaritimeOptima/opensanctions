@@ -1,4 +1,6 @@
 import json
+import shutil
+from pathlib import Path
 from typing import Any
 from followthemoney.property import Property
 from followthemoney.types import registry
@@ -8,8 +10,8 @@ from zavod import Context
 
 # Schemata we don't ingest. Documentation/Document/Event/Source are the source's
 # provenance graph (which reports mention an entity); we keep only the entity
-# network. Sanction designations are intentionally excluded from this dataset.
-IGNORE_SCHEMATA = ["Event", "Documentation", "Document", "Source", "Sanction"]
+# network. Maritime: we keep the Sanction designations, which upstream excludes.
+IGNORE_SCHEMATA = ["Event", "Documentation", "Document", "Source"]
 IGNORE_PROPS = ["proof"]
 
 # Relationship edges that only exist in the source's `edges` array (they have no
@@ -30,6 +32,15 @@ def parse_entity(context: Context, data: dict[str, Any]) -> None:
     entity.id = context.make_slug(data["id"])
 
     properties: dict[str, list[str]] = data.pop("properties", {})
+    if data["schema"] == "Sanction":
+        # Maritime: our export reads the sanction text from reason
+        properties["reason"] = properties.pop("description", [])
+        # Maritime: the source has the designation date as date, and our export reads
+        # startDate. Name the database, so rows are not mistaken for the UN's own list.
+        properties.setdefault("startDate", properties.get("date", []))
+        if properties.get("authority") == ["UN Security Council"]:
+            properties["authority"] = ["UN Security Council (via DPRK Reports)"]
+            properties["country"] = ["un"]
     for prop_name, values in properties.items():
         if prop_name in IGNORE_PROPS:
             continue
@@ -100,7 +111,12 @@ def parse_edge(context: Context, data: dict[str, Any]) -> None:
 
 
 def crawl(context: Context) -> None:
-    path = context.fetch_resource("data.json", context.data_url)
+    # Use local file instead of fetching since kp rusi has strict anti-crawling
+    # protection. The file lives outside the data folder (which is wiped at the
+    # start of each crawl), so copy it into the run folder before exporting it.
+    static_path = Path("/app/static/kp_rusi.json")
+    path = context.get_resource_path("source.json")
+    shutil.copyfile(static_path, path)
     context.export_resource(path, JSON, title=context.SOURCE_TITLE)
 
     with open(path) as fh:

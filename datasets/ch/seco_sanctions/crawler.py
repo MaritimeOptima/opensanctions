@@ -121,7 +121,7 @@ class OtherInfo(BaseModel):
 # gpt-4o-mini was filling in Unknown for props not in the data.
 # gpt-5 is very slow as at 2026-01-05.
 # gpt-5-mini is a bit slow but it seems to hallucinate less than gpt-4o or gpt-4o-mini.
-LLM_VERSION = "openai:gpt-6.2-sol"
+LLM_VERSION = "openai:gpt-4o-mini"
 PROMPT = """
 The attached text is the XML of an international
 financial sanctions entry about an entity type of {schema}.
@@ -450,6 +450,13 @@ def crawl_other_info(
     source_value = TextSourceValue(
         key_parts=entity_ssid, label="other-information", text=node_xml
     )
+    # Maritime: zavod.extract.llm skips the LLM for text without "imo" and returns an
+    # empty extraction. Keep the raw text as notes instead of an auto-accepted empty
+    # review, which would drop it.
+    if "imo" not in source_value.value_string.lower():
+        for other in others:
+            entity.add("notes", h.clean_note(other.text))
+        return
     prompt = PROMPT.format(schema=entity.schema.name)
     extraction = run_typed_text_prompt(
         context,
