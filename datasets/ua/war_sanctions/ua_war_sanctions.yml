@@ -113,16 +113,15 @@ assertions:
         flag: 0.75
         callSign: 0.73
         mmsi: 0.73
+      # Maritime: only vessel owners and managers, and captains, are emitted, so the
+      # upstream minima are lowered for legal entities and dropped for person properties
+      # that captain cards rarely or never have.
       LegalEntity:
         country: 0.93
-        registrationNumber: 0.8
-        taxNumber: 0.68
+        registrationNumber: 0.72
+        taxNumber: 0.38
       Person:
         birthDate: 0.78
-        position: 0.6
-        taxNumber: 0.6
-        jurisdiction: 0.53
-        birthPlace: 0.45
   max:
     schema_entities:
       Organization: 100
