@@ -35,6 +35,12 @@ def parse_entity(context: Context, data: dict[str, Any]) -> None:
     if data["schema"] == "Sanction":
         # Maritime: our export reads the sanction text from reason
         properties["reason"] = properties.pop("description", [])
+        # Maritime: the source has the designation date as date, and our export reads
+        # startDate. Name the database, so rows are not mistaken for the UN's own list.
+        properties.setdefault("startDate", properties.get("date", []))
+        if properties.get("authority") == ["UN Security Council"]:
+            properties["authority"] = ["UN Security Council (via DPRK Reports)"]
+            properties["country"] = ["un"]
     for prop_name, values in properties.items():
         if prop_name in IGNORE_PROPS:
             continue
